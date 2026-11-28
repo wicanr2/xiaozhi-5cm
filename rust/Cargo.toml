@@ -23,6 +23,7 @@ esp-idf-svc = { version = "0.54.2", features = ["critical-section"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 base64 = "0.23.1"
+embedded-graphics = "0.8.2"
 
 [build-dependencies]
 embuild = "0.33.7"
@@ -30,3 +31,23 @@ embuild = "0.33.7"
 # OpenAI Realtime 用的 WebSocket client（esp-idf-svc 的 ws::client 需要這個 ESP-IDF 元件）
 [[package.metadata.esp-idf-sys.extra_components]]
 remote_component = { name = "espressif/esp_websocket_client", version = "1.8.0" }
+
+# ES8311 編解碼（C++ 版 xiaozhi 也是用這個 Espressif 元件）
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/esp_codec_dev", version = "1.6.2" }
+
+# 本機 C shim：ES8311 + I2S 初始化，bindgen 產生 xz_audio_* 綁定
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = ["components/xz_audio"]
+bindings_header = "components/xz_audio/include/xz_audio.h"
+
+# 喚醒詞：TFLite Micro audio frontend（與訓練端 pymicro-features 同一份 C 程式碼）與 TFLite Micro
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "esphome/esp-micro-speech-features", version = "1.2.3" }
+
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/esp-tflite-micro", version = "1.4.3" }
+
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = ["components/xz_kws"]
+bindings_header = "components/xz_kws/include/xz_kws.h"

@@ -12,6 +12,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--model", default="gpt-realtime-2.1")
 ap.add_argument("--say", default="你現在連的是哪一個 Wi-Fi？")
 ap.add_argument("--voice", default="marin")
+ap.add_argument("--out-format", default="audio/pcmu", help="audio/pcmu 或 audio/pcm（24 kHz）")
 ap.add_argument("--transcribe-prompt", default="以下是台灣繁體中文的對話。")
 a = ap.parse_args()
 KEY = os.environ["OPENAI_API_KEY"]
@@ -42,7 +43,7 @@ async def main():
                 "input": {"format": {"type": "audio/pcmu"},
                           "transcription": {"model": "gpt-4o-mini-transcribe", "language": "zh", "prompt": a.transcribe_prompt},
                           "turn_detection": {"type": "server_vad", "silence_duration_ms": 500}},
-                "output": {"format": {"type": "audio/pcmu"}, "voice": a.voice}},
+                "output": {"format": {"type": a.out_format, **({"rate": 24000} if a.out_format == "audio/pcm" else {})}, "voice": a.voice}},
             "tools": TOOLS, "tool_choice": "auto"}}))
         sent_audio_at = None
         async def sender():
@@ -92,7 +93,8 @@ async def main():
                     break
         await stask
         print(f"小又: {transcript}")
-        print(f"下行語音 {out_bytes} bytes（{out_bytes/8000:.1f} 秒）；單則訊息最大 {max_msg} bytes；單個 audio delta 最大 {max_delta} 字元（base64）")
+        rate_bps = 48000 if a.out_format == "audio/pcm" else 8000
+        print(f"下行語音 {out_bytes} bytes（{out_bytes/rate_bps:.1f} 秒）；單則訊息最大 {max_msg} bytes；單個 audio delta 最大 {max_delta} 字元（base64）")
         print("事件統計:", json.dumps(types, ensure_ascii=False))
 
 asyncio.run(main())

@@ -43,6 +43,13 @@ fn main() {
     assert!(key.starts_with("sk-") && !key.contains('請'), "device.env 的 OPENAI_API_KEY 未設定");
     let model = Some(get("OPENAI_REALTIME_MODEL")).filter(|s| !s.is_empty()).unwrap_or("gpt-realtime-2.1".into());
     let voice = Some(get("OPENAI_REALTIME_VOICE")).filter(|s| !s.is_empty()).unwrap_or("marin".into());
+    // 下行語音格式：pcm24（24 kHz 16-bit，音質好、資料量大）或 pcmu（G.711 8 kHz）
+    let output_pcm = get("OPENAI_OUTPUT_AUDIO") != "pcmu";
+    let search_model = Some(get("OPENAI_SEARCH_MODEL")).filter(|s| !s.is_empty()).unwrap_or("gpt-5.5".into());
+    // 待機多久主動招呼（分鐘，0 = 關閉）與允許的時段（台灣時間，起-迄小時）
+    let idle_call: u32 = get("IDLE_CALL_MINUTES").parse().unwrap_or(20);
+    let hours = get("ACTIVE_HOURS");
+    let (h0, h1) = hours.split_once('-').and_then(|(a, b)| Some((a.trim().parse::<u32>().ok()?, b.trim().parse::<u32>().ok()?))).unwrap_or((8, 21));
     let instructions = fs::read_to_string(&instr_path).expect("讀不到 firmware/instructions.txt").trim().replace("{MODEL}", &model);
 
     let mut wifi = Vec::new();
@@ -58,10 +65,26 @@ fn main() {
     out += &format!("pub const OPENAI_MODEL: &str = {model:?};\n");
     out += &format!("pub const OPENAI_VOICE: &str = {voice:?};\n");
     out += &format!("pub const INSTRUCTIONS: &str = {instructions:?};\n");
+    out += &format!("pub const OUTPUT_PCM24: bool = {output_pcm};\n");
+    out += &format!("pub const SEARCH_MODEL: &str = {search_model:?};\n");
+    out += &format!("pub const IDLE_CALL_MINUTES: u32 = {idle_call};\n");
+    out += &format!("pub const ACTIVE_HOURS: (u32, u32) = ({h0}, {h1});\n");
+    // 喚醒詞門檻（0 到 255），訓練後依評估調整
+    let kws_threshold: u8 = get("KWS_THRESHOLD").parse().unwrap_or(204);
+    out += &format!("pub const KWS_THRESHOLD: u8 = {kws_threshold};\n");
     out += "pub const WIFI: &[(&str, &str)] = &[\n";
     for (s, p) in &wifi {
         out += &format!("    ({s:?}, {p:?}),\n");
     }
     out += "];\n";
-    fs::write(PathBuf::from(env::var("OUT_DIR").unwrap()).join("config.rs"), out).unwrap();
+    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+    fs::write(out_dir.join("config.rs"), out).unwrap();
+
+    // OLED 點陣：build.sh 產生在 target/generated/；沒有就放空檔（程式會略過）
+    for name in ["sun.raw", "family.raw", "kws.tflite"] {
+        let src = PathBuf::from("target/generated").join(name);
+        println!("cargo:rerun-if-changed={}", src.display());
+        let data = fs::read(&src).unwrap_or_default();
+        fs::write(out_dir.join(name), data).unwrap();
+    }
 }

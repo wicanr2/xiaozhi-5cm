@@ -8,7 +8,10 @@
 
 use std::{
     borrow::Cow,
-    sync::mpsc::{channel, sync_channel, Receiver, Sender, SyncSender},
+    sync::{
+        mpsc::{channel, sync_channel, Receiver, Sender, SyncSender},
+        Arc, Mutex,
+    },
     time::Duration,
 };
 
@@ -21,7 +24,7 @@ use esp_idf_svc::{
         FrameType,
     },
 };
-use log::{error, info, warn};
+use log::{error, info};
 use serde::Deserialize;
 
 /// 送給主程式的事件（已脫離 WebSocket 緩衝區）
@@ -100,20 +103,64 @@ fn to_event(raw: RawEvent<'_>) -> Option<Event> {
     })
 }
 
-/// 語音緩衝格數：每格是一個 audio delta（最大約 3.2 KB、0.4 秒）
-const AUDIO_SLOTS: usize = 6;
+/// 語音緩衝格數，每格 60 ms（PCM 24 kHz 為 2,880 bytes），共約 0.96 秒
+const AUDIO_SLOTS: usize = 16;
+/// base64 一次解 3,840 字元 = 2,880 bytes = 60 ms 的 24 kHz 16-bit PCM
+const B64_BLOCK: usize = 3840;
+/// 重組緩衝：PCM 24 kHz 單則訊息實測最大約 25.8 KB，一開機就配置、重複使用
+const ASSEMBLE_CAP: usize = 28 * 1024;
+
+/// 播放執行緒收到的語音
+pub enum AudioChunk {
+    /// 24 kHz 16-bit 單聲道 PCM，可直接寫進 codec
+    Pcm24(Vec<i16>),
+    /// G.711 μ-law 8 kHz
+    Ulaw(Vec<u8>),
+}
+
+/// 可在多條執行緒共用的送出端（麥克風執行緒與控制執行緒都會送）
+#[derive(Clone)]
+pub struct RtSender {
+    client: Arc<Mutex<EspWebSocketClient<'static>>>,
+}
+
+impl RtSender {
+    pub fn send_json(&self, value: &serde_json::Value) -> Result<()> {
+        let text = serde_json::to_string(value)?;
+        self.send_text(&text)
+    }
+
+    pub fn send_text(&self, text: &str) -> Result<()> {
+        let mut c = self.client.lock().map_err(|_| anyhow!("ws lock poisoned"))?;
+        c.send(FrameType::Text(false), text.as_bytes())?;
+        Ok(())
+    }
+
+    /// 送一段 μ-law 8 kHz 音訊
+    pub fn send_audio(&self, ulaw: &[u8]) -> Result<()> {
+        let mut msg = String::with_capacity(48 + ulaw.len() * 4 / 3);
+        msg.push_str(r#"{"type":"input_audio_buffer.append","audio":""#);
+        B64.encode_string(ulaw, &mut msg);
+        msg.push_str(r#""}"#);
+        self.send_text(&msg)
+    }
+
+    pub fn is_connected(&self) -> bool {
+        self.client.lock().map(|c| c.is_connected()).unwrap_or(false)
+    }
+}
 
 pub struct Realtime {
-    client: EspWebSocketClient<'static>,
+    pub sender: RtSender,
     pub events: Receiver<Event>,
     /// μ-law 8 kHz 語音，交給播放執行緒
-    pub audio: Option<Receiver<Vec<u8>>>,
+    pub audio: Option<Receiver<AudioChunk>>,
 }
 
 impl Realtime {
     pub fn connect(api_key: &str, model: &str) -> Result<Self> {
         let (tx, rx) = channel::<Event>();
-        let (audio_tx, audio_rx) = sync_channel::<Vec<u8>>(AUDIO_SLOTS);
+        let (audio_tx, audio_rx) = sync_channel::<AudioChunk>(AUDIO_SLOTS);
         let url = format!("wss://api.openai.com/v1/realtime?model={model}");
         let headers = format!("Authorization: Bearer {api_key}\r\n");
         let config = EspWebSocketClientConfig {
@@ -126,32 +173,16 @@ impl Realtime {
             ..Default::default()
         };
 
-        let mut assembling: Vec<u8> = Vec::with_capacity(6 * 1024);
+        let mut assembling: Vec<u8> = Vec::with_capacity(ASSEMBLE_CAP);
         let client = EspWebSocketClient::new(&url, &config, Duration::from_secs(15), move |ev| {
             handle_ws_event(ev, &mut assembling, &tx, &audio_tx);
         })
         .map_err(|e| anyhow!("WebSocket 建立失敗：{e:?}"))?;
-        Ok(Self { client, events: rx, audio: Some(audio_rx) })
-    }
-
-    pub fn send_json(&mut self, value: &serde_json::Value) -> Result<()> {
-        let text = serde_json::to_string(value)?;
-        self.client.send(FrameType::Text(false), text.as_bytes())?;
-        Ok(())
-    }
-
-    /// 送一段 μ-law 8 kHz 音訊
-    pub fn send_audio(&mut self, ulaw: &[u8]) -> Result<()> {
-        let mut msg = String::with_capacity(48 + ulaw.len() * 4 / 3);
-        msg.push_str(r#"{"type":"input_audio_buffer.append","audio":""#);
-        B64.encode_string(ulaw, &mut msg);
-        msg.push_str(r#""}"#);
-        self.client.send(FrameType::Text(false), msg.as_bytes())?;
-        Ok(())
-    }
-
-    pub fn is_connected(&self) -> bool {
-        self.client.is_connected()
+        Ok(Self {
+            sender: RtSender { client: Arc::new(Mutex::new(client)) },
+            events: rx,
+            audio: Some(audio_rx),
+        })
     }
 }
 
@@ -159,7 +190,7 @@ fn handle_ws_event(
     ev: &Result<esp_idf_svc::ws::client::WebSocketEvent<'_>, esp_idf_svc::io::EspIOError>,
     assembling: &mut Vec<u8>,
     tx: &Sender<Event>,
-    audio_tx: &SyncSender<Vec<u8>>,
+    audio_tx: &SyncSender<AudioChunk>,
 ) {
     let ev = match ev {
         Ok(ev) => ev,
@@ -186,9 +217,22 @@ fn handle_ws_event(
             }
             match serde_json::from_slice::<RawEvent>(assembling) {
                 Ok(raw) if raw.kind == "response.output_audio.delta" => {
-                    if let Some(Ok(ulaw)) = raw.delta.map(|d| B64.decode(d.as_bytes())) {
-                        // 語音緩衝滿時在這裡等待，形成流量控制
-                        let _ = audio_tx.send(ulaw);
+                    if let Some(delta) = raw.delta {
+                        // 分塊解碼，不一次配置整段（PCM 一個 delta 約 19 KB）；
+                        // 語音緩衝滿時 send 會等待，形成流量控制
+                        for part in delta.as_bytes().chunks(B64_BLOCK) {
+                            let mut bytes = vec![0u8; part.len() / 4 * 3];
+                            let Ok(n) = B64.decode_slice(part, &mut bytes) else { break };
+                            bytes.truncate(n);
+                            let chunk = if crate::config::OUTPUT_PCM24 {
+                                AudioChunk::Pcm24(
+                                    bytes.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect(),
+                                )
+                            } else {
+                                AudioChunk::Ulaw(bytes)
+                            };
+                            let _ = audio_tx.send(chunk);
+                        }
                     }
                 }
                 Ok(raw) => {
@@ -198,10 +242,8 @@ fn handle_ws_event(
                 }
                 Err(e) => error!("JSON 解析失敗（{} bytes）：{e}", assembling.len()),
             }
+            // 保留容量重複使用，避免反覆配置造成碎片化
             assembling.clear();
-            if assembling.capacity() > 8 * 1024 {
-                assembling.shrink_to(6 * 1024);
-            }
         }
         _ => {}
     }
@@ -209,6 +251,11 @@ fn handle_ws_event(
 
 /// session.update：G.711 μ-law 上下行、server VAD、繁體轉錄提示
 pub fn session_update(instructions: &str, voice: &str, tools: serde_json::Value) -> serde_json::Value {
+    let output_format = if crate::config::OUTPUT_PCM24 {
+        serde_json::json!({"type": "audio/pcm", "rate": 24000})
+    } else {
+        serde_json::json!({"type": "audio/pcmu"})
+    };
     serde_json::json!({
         "type": "session.update",
         "session": {
@@ -221,7 +268,7 @@ pub fn session_update(instructions: &str, voice: &str, tools: serde_json::Value)
                                       "prompt": "以下是台灣繁體中文的對話。"},
                     "turn_detection": {"type": "server_vad", "silence_duration_ms": 500}
                 },
-                "output": {"format": {"type": "audio/pcmu"}, "voice": voice}
+                "output": {"format": output_format, "voice": voice}
             },
             "tools": tools,
             "tool_choice": "auto"

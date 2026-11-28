@@ -8,6 +8,8 @@ PORT=${2:-/dev/ttyACM0}
 test -f "$IMG" && test -c "$PORT"
 DIR=$(dirname "$(realpath "$IMG")"); NAME=$(basename "$IMG")
 sha256sum "$IMG"
+# 序列埠監看容器（固定命名 xz5cm-serial）會佔住埠，燒錄前先停掉
+docker stop -t 2 xz5cm-serial >/dev/null 2>&1 || true
 timeout 300 docker run --rm --network none \
   --user "$(id -u):$(id -g)" --group-add dialout --device "$PORT" \
   --memory 512m --cpus 1 --pids-limit 64 \

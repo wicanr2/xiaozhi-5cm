@@ -6,7 +6,8 @@ esp_lvgl_port 把亮的像素關掉、暗的像素點亮（esp_lvgl_port_disp.c 
 用法:
   make_oled_image.py <輸入> <C 變數名> <寬> <高> <輸出.c> <預覽.png>
       [--crop x0,y0,x1,y1] [--contrast 1.4] [--mode dither|threshold] [--threshold 128]
-      [--channel L|R|G|B] [--invert]
+      [--channel L|R|G|B] [--invert] [--raw out.raw]
+  --raw：另外輸出逐列打包的 1-bit 點陣（MSB 在左，1 = 點亮），給 Rust 版用
   --channel B：用藍色通道取亮度。黃色背景的藍色分量低、膚色高，臉會比背景亮。
 """
 import argparse
@@ -18,6 +19,7 @@ ap.add_argument("out_c"); ap.add_argument("preview")
 ap.add_argument("--crop"); ap.add_argument("--contrast", type=float, default=1.4)
 ap.add_argument("--mode", default="dither"); ap.add_argument("--threshold", type=int, default=128)
 ap.add_argument("--channel", default="L"); ap.add_argument("--invert", action="store_true")
+ap.add_argument("--raw")
 a = ap.parse_args()
 
 img = Image.open(a.src).convert("RGBA").convert("RGB")
@@ -60,6 +62,18 @@ with open(a.out_c, "w", encoding="utf-8") as f:
     f.write("    .header = {\n        .magic = LV_IMAGE_HEADER_MAGIC,\n        .cf = LV_COLOR_FORMAT_I1,\n")
     f.write(f"        .w = {a.w},\n        .h = {a.h},\n        .stride = {stride},\n    }},\n")
     f.write(f"    .data_size = sizeof({a.name}_map),\n    .data = {a.name}_map,\n}};\n")
+
+if a.raw:
+    raw = bytearray()
+    for row in lit:
+        for bx in range(stride):
+            byte = 0
+            for bit in range(8):
+                x = bx * 8 + bit
+                if x < a.w and row[x]:
+                    byte |= 0x80 >> bit
+            raw.append(byte)
+    open(a.raw, "wb").write(raw)
 
 # 預覽：模擬 OLED（黑底、亮點藍白），放大 4 倍
 prev = Image.new("RGB", (a.w, a.h), (0, 0, 0))
