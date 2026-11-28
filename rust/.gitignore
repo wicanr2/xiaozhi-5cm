@@ -1,3 +1,4 @@
 target/
 .embuild/
 sdkconfig
+assets/*.ulaw

@@ -77,3 +77,35 @@ rust/
 ```
 
 金鑰、Wi-Fi 密碼、控制 token 一樣由 `device.env` 在建置時產生，只存在 `rust/target/`，不進版控。
+
+## 進度
+
+### R0 工具鏈（2026-11-28 通過）
+
+- 映像 `xz5cm-rust:nightly-2026-10-19`：`espressif/idf:v6.1` 加 `rustc 1.101.0-nightly (2026-10-18)`、`rust-src`、`rustfmt`、`ldproxy 0.3.5`、`espflash 4.7.0`、`libclang-dev`。
+- bindgen 需要 libclang 與 rustfmt，minimal profile 沒有，要另外裝。
+- 自訂分割表要寫容器內的絕對路徑（`/work/partitions.csv`），esp-idf-sys 會在自己產生的專案目錄裡解析相對路徑。
+- hello 在 C3 開機正常，未開 Wi-Fi 時 free heap 325,652 bytes。
+
+### R1 網路與直連（2026-11-28 通過）
+
+用預錄的 μ-law 問句代替麥克風，模擬播放執行緒以每秒 8000 bytes 消化語音。
+
+| 階段 | free heap | 最低 | 最大連續區塊 |
+|---|---|---|---|
+| 開機 | 272,900 | | 139,264 |
+| Wi-Fi 連線後 | 217,552 | 213,496 | 114,688 |
+| TLS 連上 OpenAI | 184,576 | 169,556 | 114,688 |
+| 對話中（含 6 格語音緩衝） | 156,092 | 138,404 | 114,688 |
+
+結果：繁體轉錄正確，`self_get_device_status` 工具呼叫與回填正確，收到 9.2 秒語音（73,600 bytes），app 1.41 MB。
+
+過程中處理的問題：
+
+| 問題 | 原因 | 處理 |
+|---|---|---|
+| TLS 握手失敗，`tls_error_code=12288`（`MBEDTLS_ERR_X509_FATAL_ERROR`） | `api.openai.com` 的憑證鏈要驗交叉簽署根憑證，Rust 版預設沒開 | `CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_CROSS_SIGNED_VERIFY=y`（C++ 版本來就有） |
+| `ws::client` 被條件編譯排除 | 需要 `espressif/esp_websocket_client` 元件；加進 `Cargo.toml` 後 esp-idf-sys 用了快取 | `[[package.metadata.esp-idf-sys.extra_components]]` 加 1.8.0，`cargo clean -p esp-idf-sys` |
+| 送問句途中卡死，`Could not lock ws-client` | esp_websocket_client 執行回呼時持有 client 鎖；回呼卡在滿的 channel 上，主程式 send 拿不到鎖 | 控制事件走無上限 channel；語音走有上限 channel，只由不呼叫 send 的播放執行緒消化 |
+| 回覆被 `cancelled` | 問句中間停頓，server VAD 先開始回覆，後半句被當成插話 | `cancelled` 的回覆不算數，繼續等下一段 |
+| 大量 `ESP_ERR_INVALID_ARG` 事件 | esp_websocket_client 1.8 新增的事件 esp-idf-svc 不認得 | 降為 debug 記錄 |
