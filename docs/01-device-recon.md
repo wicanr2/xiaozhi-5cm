@@ -9,7 +9,7 @@
 | 晶片 | ESP32-C3 (QFN32) revision v0.4，單核 160 MHz | `esptool flash-id` |
 | Flash | 內建 4 MB（XMC，Manufacturer `0x46`，Device `0x4016`） | `esptool flash-id` |
 | USB | 晶片內建 USB-Serial/JTAG，`303a:1001`，主機端 `/dev/ttyACM0` | `lsusb`、`esptool` |
-| STA MAC | `9c:96:d5:xx:xx:xx` | `esptool`、開機 log |
+| STA MAC | `9c:96:d5:xx:xx:xx`（完整值見本機 `device.env`） | `esptool`、開機 log |
 | softAP MAC | `9c:96:d5:xx:xx:xx` | 開機 log |
 | 音訊 codec | ES8311 | 開機 log `Es8311AudioCodec initialized` |
 | 螢幕 | SSD1306 OLED | 開機 log `Install SSD1306 driver` |

@@ -1,0 +1,4 @@
+# 建置只需要下列兩個檔。金鑰與執行期資料不送進 build context。
+*
+!requirements-zhtw.txt
+!gen-simplified-chars.py

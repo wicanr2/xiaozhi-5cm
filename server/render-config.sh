@@ -11,7 +11,6 @@ export HOST_IP
 case "$LLM" in
   ChatGPTLLM|ChatGPTResponsesLLM)
                MODEL_DESC="OpenAI 的 ${OPENAI_MODEL}（ChatGPT 系列）" ;;
-  DeepSeekLLM) MODEL_DESC="DeepSeek 的 ${DEEPSEEK_MODEL}" ;;
   *)           MODEL_DESC="$LLM" ;;
 esac
 export MODEL_DESC

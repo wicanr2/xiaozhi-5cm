@@ -1,6 +1,6 @@
 # Bridge 設定、修改與 prompt 機制
 
-Bridge 是 [xinnan-tech/xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server) `v0.9.8` 的官方映像 `ghcr.io/xinnan-tech/xiaozhi-esp32-server:server_0.9.8`。本 repo 不改映像，只用設定檔和三個掛載檔改變行為。以下行號都指上游 v0.9.8 的 `main/xiaozhi-server/`。
+Bridge 是 [xinnan-tech/xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server) `v0.9.8` 的官方映像 `ghcr.io/xinnan-tech/xiaozhi-esp32-server:server_0.9.8`。本 repo 在官方映像上加裝 OpenCC，建成本地映像 `xz5cm-server:0.9.8-zhtw`（`server/Dockerfile`）。其餘行為的改變都靠設定檔和掛載檔。以下行號都指上游 v0.9.8 的 `main/xiaozhi-server/`。
 
 ## 一輪對話怎麼走
 
@@ -115,14 +115,40 @@ server/config.template.yaml ┘                         │
 |---|---|---|
 | `server/patches/openai_responses.py` | `core/providers/llm/openai_responses/openai_responses.py` | 新增的 provider。把 chat 格式的對話與工具轉成 Responses API 格式，再把串流事件轉回 `connection.py` 預期的 `(content, tool_calls)` |
 | `server/patches/helloHandle.py` | `core/handle/helloHandle.py` | 喚醒回覆句改繁體中文。上游寫死在 `WAKEUP_CONFIG["responses"]`（第 20 行），設定檔改不到。差異見 `helloHandle.py.diff` |
-| `server/config.template.yaml` | 經 render 成 `data/.config.yaml` | prompt、TTS `language`、`end_prompt` 改繁中，新增 `ChatGPTResponsesLLM` |
+| `server/patches/zhtw.py` | `core/utils/zhtw.py` | 新增的轉換模組 `to_tw()`，用 OpenCC `s2twp` 把簡體轉成台灣繁體。規則見下一節 |
+| `server/patches/sendAudioHandle.py` | `core/handle/sendAudioHandle.py` | 送往裝置的字幕先過 `to_tw()`：`send_tts_message` 的 `text`（第 284 行）、`send_stt_message` 的 `stt_text`（第 320 行）、`send_display_message`（第 351 行）。差異見 `sendAudioHandle.py.diff` |
+| `server/patches/tts_base.py` | `core/providers/tts/base.py` | 送進 TTS 的文字先過 `to_tw()`：`to_tts_stream`（第 125 行）和 `to_tts`（第 195 行）。語音與字幕用同一份轉好的文字。差異見 `tts_base.py.diff` |
+| `server/config.template.yaml` | 經 render 成 `data/.config.yaml` | prompt、TTS `language`、`end_prompt`、`system_error_response` 改繁中；`exit_commands`、`wakeup_words` 補繁體寫法；新增 `ChatGPTResponsesLLM` |
+| `server/Dockerfile` | 建成 `xz5cm-server:0.9.8-zhtw` | 安裝 `opencc==1.4.2`（`requirements-zhtw.txt` 鎖 hash），並產生簡體字表 `/opt/xz5cm/simplified_chars.txt` |
 
 喚醒回覆的流程：喚醒後先播快取的語音檔（`data/.wakeup_words.yaml` 記錄對應文字）。距上次產生超過 10 秒，就從 `WAKEUP_CONFIG["responses"]` 隨機挑一句重新合成，供下次使用。換句子後要刪掉舊快取，否則第一次仍會播舊的簡體句。
 
-升級上游版本時，要重新比對 `helloHandle.py` 的差異，並確認 `connection.py` 的 `_merge_tool_calls` 介面沒變。
+### 簡繁轉換
+
+裝置螢幕顯示的文字只有三種來源：`tts` 訊息的 `sentence_start`、`stt` 訊息，以及工具呼叫時的 `send_display_message`（也是 `stt`）。這三處都在 `sendAudioHandle.py`。語音則一律經過 TTS 基底類別的 `to_tts_stream` 或 `to_tts`。上游寫死的句子都走這兩條路，例如 `system_error_response`、`handle_exit_intent` 的「再见，祝您生活愉快！」、工具出錯時的「哎呀，网络遇到点问题」、`play_music` 的播放提示。所以只改這兩個檔就能涵蓋全部出口，不必逐一改外掛。
+
+`to_tw()` 的規則：
+
+| 情況 | 處理 |
+|---|---|
+| 文字裡沒有簡體專用字 | 原樣送出。LLM 依 prompt 多半已輸出繁體，`s2twp` 對繁體也會套 IT 詞彙，例如「打開」改成「開啟」、「類型」改成「型別」，所以不轉 |
+| 有簡體專用字 | 整段用 `s2twp` 轉換，例如「这个软件的信息」轉成「這個軟體的資訊」 |
+| 「类型、打开、支持、对象、菜单、窗口」 | 只轉字形，不換成「型別、開啟、支援、物件、選單、視窗」 |
+| 缺套件或轉換失敗 | 原文照送，記一筆 log |
+
+簡體專用字表在建置映像時產生。做法是用 OpenCC 附的 `opencc_dict` 匯出 `STCharacters`，挑出繁體候選不含自己的字，例如「这 → 這」列入，「台 → 臺 檯 颱 台」不列入。OpenCC 1.4.2 產出 3,809 字。
+
+### 升級上游時要重看的地方
+
+- `helloHandle.py`、`sendAudioHandle.py`、`tts_base.py` 三份 `.diff`，確認上游對應的函式沒改。
+- `connection.py` 的 `_merge_tool_calls` 介面。
+- 上游新增的外掛或訊息類型，是否繞過 `sendAudioHandle.py` 直接 `websocket.send` 文字。
 
 ## 已知限制
 
 - ASR 等整段錄完才上傳，沒有串流辨識。講完到出字約 2 秒。
 - 螢幕字型 `font_noto_sans_common_14_1` 收 6,845 字，常用繁體字都有，生僻字會缺字。上游 bridge 沒有實作補字（glyph push）。
 - Responses provider 用 `store: false`，每輪重送完整對話，不保留前一輪的推理內容。
+- 簡繁轉換只作用在送往裝置與 TTS 的文字。送給 LLM 的內容不轉，包括 ASR 結果、對話歷史，以及 `connection.py:695` 起注入的簡體 few-shot 範例。這些範例可能讓 LLM 偶爾輸出簡體，輸出端會再轉換。
+- 預錄音檔的語音內容無法轉換，例如 `config/assets/` 下的 `wakeup_words_short.wav`、`max_output_size.wav`、`bind_not_found.wav`。對應字幕會轉成繁體。
+- 一段文字只含「着、里、后、台」這類簡繁共用字時，視為繁體不轉換，例如「看着」會保留原樣。

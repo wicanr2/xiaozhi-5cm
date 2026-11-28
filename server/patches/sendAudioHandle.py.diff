@@ -1,0 +1,37 @@
+--- upstream-v0.9.8/sendAudioHandle.py
++++ sendAudioHandle.py
+@@ -7,6 +7,7 @@
+ if TYPE_CHECKING:
+     from core.connection import ConnectionHandler
+ from core.utils import textUtils
++from core.utils.zhtw import to_tw  # [xiaozhi-5cm] 送往裝置的文字轉台灣繁體
+ from core.utils.util import audio_to_data
+ from core.providers.tts.dto.dto import SentenceType
+ from core.utils.audioRateController import AudioRateController
+@@ -287,7 +288,7 @@
+         return
+     message = {"type": "tts", "state": state, "session_id": conn.session_id}
+     if text is not None:
+-        message["text"] = textUtils.check_emoji(text)
++        message["text"] = to_tw(textUtils.check_emoji(text))  # [xiaozhi-5cm]
+ 
+     # TTS播放结束
+     if state == "stop":
+@@ -339,7 +340,7 @@
+     except (json.JSONDecodeError, TypeError):
+         # 如果不是JSON格式，直接使用原始文本
+         display_text = text
+-    stt_text = textUtils.get_string_no_punctuation_or_emoji(display_text)
++    stt_text = to_tw(textUtils.get_string_no_punctuation_or_emoji(display_text))  # [xiaozhi-5cm]
+     await conn.websocket.send(
+         json.dumps({"type": "stt", "text": stt_text, "session_id": conn.session_id})
+     )
+@@ -352,7 +353,7 @@
+     """发送纯显示消息"""
+     message = {
+         "type": "stt",
+-        "text": text,
++        "text": to_tw(text),  # [xiaozhi-5cm]
+         "session_id": conn.session_id
+     }
+     await conn.websocket.send(json.dumps(message))

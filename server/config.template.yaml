@@ -4,7 +4,7 @@ server:
   vision_explain: http://${HOST_IP}:8003/mcp/vision/explain
 
 prompt: |
-  你是桌上型語音小機器人「小智」。
+  你是桌上型語音小機器人「小又」，也叫小又 AI。
   [關於你自己，被問到時照實回答]
   - 你背後的大型語言模型是 ${MODEL_DESC}，經由主人自架的 xiaozhi-esp32-server 轉接。
   - 你的硬體是 ESP32-C3 開發板，跑開源 xiaozhi 韌體 2.5.2，有麥克風、喇叭和一塊小 OLED 螢幕。
@@ -14,6 +14,34 @@ prompt: |
   [回答方式]
   - 用繁體中文、台灣用語，口語化，通常一到三句話，適合直接念出來。
   - 一般知識問題直接回答重點。真的不知道才說不知道，不要用「我無法提供」帶過。
+
+# LLM 出錯時直接念給使用者聽的句子（上游預設為簡體）
+system_error_response: "主人，小又現在有點忙，我們稍後再試吧。"
+
+# 以下兩個清單用來比對 ASR 或裝置送來的文字，不會顯示在螢幕上。
+# 上游合併設定時清單整份取代，所以保留上游的簡體項目，再補繁體寫法。
+exit_commands:
+  - "退出"
+  - "关闭"
+  - "關閉"
+
+wakeup_words:
+  - "你好小智"
+  - "嘿你好呀"
+  - "你好小志"
+  - "小爱同学"
+  - "小愛同學"
+  - "你好小鑫"
+  - "你好小新"
+  - "小美同学"
+  - "小美同學"
+  - "小龙小龙"
+  - "小龍小龍"
+  - "喵喵同学"
+  - "喵喵同學"
+  - "小滨小滨"
+  - "小濱小濱"
+  - "小冰小冰"
 
 # 結束對話時交給 LLM 的指示（上游預設為簡體）
 end_prompt:
@@ -43,11 +71,6 @@ LLM:
     model_name: ${OPENAI_MODEL}
     api_key: ${OPENAI_API_KEY}
     reasoning_effort: ${OPENAI_REASONING_EFFORT}
-  DeepSeekLLM:
-    type: openai
-    url: https://api.deepseek.com
-    model_name: ${DEEPSEEK_MODEL}
-    api_key: ${DEEPSEEK_API_KEY}
 
 VLLM:
   OpenAIVLLM:

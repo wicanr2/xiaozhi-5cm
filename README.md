@@ -57,13 +57,14 @@
 
 ### Bridge 這一側
 
-Bridge 直接用上游官方映像，不重建。行為的改變都來自兩種掛載：
+Bridge 用上游官方映像加裝 OpenCC，建成本地映像 `xz5cm-server:0.9.8-zhtw`（`server/Dockerfile`，第一次 `docker compose up` 會自動建置）。行為的改變都來自下列掛載：
 
 | 掛載 | 內容 |
 |---|---|
 | `server/data/.config.yaml` | 由 `server/render-config.sh` 把 `.env` 代入 `config.template.yaml` 產生。上游會用它遞迴蓋過內建設定 |
 | `server/patches/openai_responses.py` | 新增的 LLM provider，改走 OpenAI Responses API。`gpt-6.2-sol` 在 Chat Completions 上不能同時用工具與推理深度 |
 | `server/patches/helloHandle.py` | 喚醒回覆句改繁體中文。上游寫死在程式裡，設定檔改不到 |
+| `server/patches/zhtw.py`、`sendAudioHandle.py`、`tts_base.py` | 送往裝置的字幕與送進 TTS 的文字，含簡體時用 OpenCC `s2twp` 轉成台灣繁體。上游寫死的簡體句子與 LLM 偶爾吐出的簡體都會轉 |
 
 Prompt 的組成方式（上游外框範本、身分 prompt、即時資訊三層）、工具清單、各模型的實測限制，詳見 [docs/02-bridge-and-prompt.md](docs/02-bridge-and-prompt.md)。
 
@@ -174,6 +175,6 @@ tools/provision-wifi.sh Xiaozhi-XXXX
 ## 上游專案與授權
 
 - 韌體：[78/xiaozhi-esp32](https://github.com/78/xiaozhi-esp32) `v2.5.2`（commit `49b4380b`），MIT License。
-- Bridge：[xinnan-tech/xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server) `v0.9.8`（commit `8f2dda09`），MIT License。`server/patches/helloHandle.py` 是上游檔案的修改版，保留其授權。
+- Bridge：[xinnan-tech/xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server) `v0.9.8`（commit `8f2dda09`），MIT License。`server/patches/` 裡的 `helloHandle.py`、`sendAudioHandle.py`、`tts_base.py` 是上游檔案的修改版，保留其授權。
 
 本 repo 的腳本、設定、patch 與文件以 MIT 授權釋出，見 [LICENSE](LICENSE)。

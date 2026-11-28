@@ -1,0 +1,5 @@
+# 簡轉繁（台灣用字與用詞）用的 OpenCC 官方 Python 套件，鎖版並驗 hash。
+# 來源：https://pypi.org/project/opencc/1.4.2/ （Apache-2.0，上游 https://github.com/BYVoid/OpenCC）
+opencc==1.4.2 \
+    --hash=sha256:58f9ce843a7c3af60157155dbb4f459ec1596caac51a2a0fdf54258074db68d6 \
+    --hash=sha256:47977905f131d7d9cfcec29fba5d841154907e1da73103105a4a68744e0f4f1a

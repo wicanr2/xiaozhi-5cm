@@ -1,0 +1,233 @@
+diff -ruN a/main/application.cc b/main/application.cc
+--- a/main/application.cc	2026-11-28 22:22:25.878717287 +0800
++++ b/main/application.cc	2026-11-28 22:22:25.906036423 +0800
+@@ -1,3 +1,10 @@
++// [xiaozhi-5cm] 直連 OpenAI Realtime 的設定（由 firmware/build.sh 產生）
++#if __has_include("xz5cm_config.h")
++#include "xz5cm_config.h"
++#endif
++#if defined(XZ5CM_OPENAI_REALTIME)
++#include "openai_realtime_protocol.h"
++#endif
+ #include "application.h"
+ #include "assets.h"
+ #include "assets/lang_config.h"
+@@ -369,8 +376,10 @@
+     // Check for new assets version
+     CheckAssetsVersion();
+ 
++#if !defined(XZ5CM_OPENAI_REALTIME)
+     // Check for new firmware version
+     CheckNewVersion();
++#endif  // [xiaozhi-5cm] 直連版沒有 OTA 伺服器
+ 
+     // Initialize the protocol
+     InitializeProtocol();
+@@ -535,6 +544,9 @@
+ 
+     display->SetStatus(Lang::Strings::LOADING_PROTOCOL);
+ 
++#if defined(XZ5CM_OPENAI_REALTIME)
++    protocol_ = std::make_unique<OpenAIRealtimeProtocol>();  // [xiaozhi-5cm]
++#else
+     if (ota_->HasMqttConfig()) {
+         protocol_ = std::make_unique<MqttProtocol>();
+     } else if (ota_->HasWebsocketConfig()) {
+@@ -543,6 +555,7 @@
+         ESP_LOGW(TAG, "No protocol specified in the OTA config, using MQTT");
+         protocol_ = std::make_unique<MqttProtocol>();
+     }
++#endif
+ 
+     protocol_->OnConnected([this]() { DismissAlert(); });
+ 
+diff -ruN a/main/audio/audio_service.cc b/main/audio/audio_service.cc
+--- a/main/audio/audio_service.cc	2026-11-28 22:22:25.883900210 +0800
++++ b/main/audio/audio_service.cc	2026-11-28 22:22:25.906629089 +0800
+@@ -1,3 +1,9 @@
++#if __has_include("xz5cm_config.h")
++#include "xz5cm_config.h"
++#endif
++#if defined(XZ5CM_OPENAI_REALTIME)
++#include "g711.h"
++#endif
+ #include "audio_service.h"
+ #include <esp_log.h>
+ #include <cstring>
+@@ -59,6 +65,12 @@
+         decoder_duration_ms_ = OPUS_FRAME_DURATION_MS;
+         decoder_frame_size_ = decoder_sample_rate_ / 1000 * OPUS_FRAME_DURATION_MS;
+     }
++#if defined(XZ5CM_OPENAI_REALTIME)
++    // [xiaozhi-5cm] 直連版上行改送 G.711，不建立 Opus 編碼器，省下的 RAM 給 TLS
++    encoder_sample_rate_ = 16000;
++    encoder_duration_ms_ = OPUS_FRAME_DURATION_MS;
++    encoder_frame_size_ = 16000 / 1000 * OPUS_FRAME_DURATION_MS;
++#else
+     esp_opus_enc_config_t opus_enc_cfg = AS_OPUS_ENC_CONFIG();
+     ret = esp_opus_enc_open(&opus_enc_cfg, sizeof(esp_opus_enc_config_t), &opus_encoder_);
+     if (opus_encoder_ == nullptr) {
+@@ -69,6 +81,7 @@
+         esp_opus_enc_get_frame_size(opus_encoder_, &encoder_frame_size_, &encoder_outbuf_size_);
+         encoder_frame_size_ = encoder_frame_size_ / sizeof(int16_t);
+     }
++#endif
+ 
+     if (codec->input_sample_rate() != 16000) {
+         esp_ae_rate_cvt_cfg_t input_resampler_cfg = RATE_CVT_CFG(
+@@ -406,9 +419,15 @@
+             task.playback_id = packet->playback_id;
+             task.media_position_ms = packet->media_position_ms;
+ 
+-            SetDecodeSampleRate(packet->sample_rate, packet->frame_duration);
+             bool decoded = false;
+-            if (opus_decoder_ != nullptr) {
++#if defined(XZ5CM_OPENAI_REALTIME)
++            // [xiaozhi-5cm] 8 kHz 封包是 OpenAI 送來的 μ-law；本機提示音仍是 Opus
++            if (packet->sample_rate == 8000) {
++                decoded = DecodeUlaw(*packet, task.pcm);
++            } else
++#endif
++            if ((SetDecodeSampleRate(packet->sample_rate, packet->frame_duration),
++                 opus_decoder_ != nullptr)) {
+                 task.pcm.resize(decoder_frame_size_);
+                 esp_audio_dec_in_raw_t raw = {
+                     .buffer = (uint8_t*)(packet->payload.data()),
+@@ -474,6 +493,25 @@
+             packet->sample_rate = 16000;
+             packet->timestamp = task.timestamp;
+ 
++#if defined(XZ5CM_OPENAI_REALTIME)
++            // [xiaozhi-5cm] 16 kHz PCM -> 8 kHz μ-law，每 60 ms 一包 480 bytes
++            if (task.type == kAudioTaskTypeEncodeToSendQueue) {
++                packet->sample_rate = 8000;
++                g711::Downsample16kTo8kUlaw(task.pcm.data(), task.pcm.size(), ulaw_prev_sample_,
++                                            packet->payload);
++                {
++                    std::lock_guard<std::mutex> lock2(audio_queue_mutex_);
++                    if (audio_send_queue_.size() >= MAX_SEND_PACKETS_IN_QUEUE) {
++                        audio_send_queue_.pop_front();
++                    }
++                    audio_send_queue_.push_back(std::move(packet));
++                }
++                if (callbacks_.on_send_queue_available) {
++                    callbacks_.on_send_queue_available();
++                }
++                debug_statistics_.encode_count++;
++            } else
++#endif
+             if (opus_encoder_ != nullptr && task.pcm.size() == encoder_frame_size_) {
+                 packet->payload.resize(encoder_outbuf_size_);
+                 esp_audio_enc_in_frame_t in = {
+@@ -529,6 +567,36 @@
+     ESP_LOGW(TAG, "Opus codec task stopped");
+ }
+ 
++#if defined(XZ5CM_OPENAI_REALTIME)
++// [xiaozhi-5cm] μ-law 8 kHz -> PCM，再升到 codec 的輸出取樣率
++bool AudioService::DecodeUlaw(const AudioStreamPacket& packet, std::vector<int16_t>& pcm) {
++    g711::UlawToPcm(packet.payload.data(), packet.payload.size(), pcm);
++    int out_rate = codec_->output_sample_rate();
++    if (out_rate == 8000) {
++        return true;
++    }
++    if (ulaw_resampler_ == nullptr) {
++        esp_ae_rate_cvt_cfg_t cfg = RATE_CVT_CFG(8000, out_rate, ESP_AUDIO_MONO);
++        esp_ae_rate_cvt_open(&cfg, &ulaw_resampler_);
++        if (ulaw_resampler_ == nullptr) {
++            ESP_LOGE(TAG, "Failed to create μ-law resampler");
++            return false;
++        }
++    }
++    uint32_t target = 0;
++    esp_ae_rate_cvt_get_max_out_sample_num(ulaw_resampler_, pcm.size(), &target);
++    std::vector<int16_t> out(target);
++    uint32_t actual = target;
++    esp_ae_rate_cvt_process(ulaw_resampler_, (esp_ae_sample_t)pcm.data(), pcm.size(),
++                            (esp_ae_sample_t)out.data(), &actual);
++    out.resize(actual);
++    pcm = std::move(out);
++    return true;
++}
++#else
++bool AudioService::DecodeUlaw(const AudioStreamPacket&, std::vector<int16_t>&) { return false; }
++#endif
++
+ void AudioService::SetDecodeSampleRate(int sample_rate, int frame_duration) {
+     if (decoder_sample_rate_ == sample_rate && decoder_duration_ms_ == frame_duration) {
+         return;
+diff -ruN a/main/audio/audio_service.h b/main/audio/audio_service.h
+--- a/main/audio/audio_service.h	2026-11-28 22:22:25.889795087 +0800
++++ b/main/audio/audio_service.h	2026-11-28 22:22:25.906103149 +0800
+@@ -159,6 +159,10 @@
+     std::mutex input_resampler_mutex_;
+     esp_ae_rate_cvt_handle_t input_resampler_ = nullptr;
+     esp_ae_rate_cvt_handle_t output_resampler_ = nullptr;
++    // [xiaozhi-5cm] 直連 OpenAI 用的 G.711 μ-law 路徑
++    esp_ae_rate_cvt_handle_t ulaw_resampler_ = nullptr;
++    int16_t ulaw_prev_sample_ = 0;
++    bool DecodeUlaw(const AudioStreamPacket& packet, std::vector<int16_t>& pcm);
+ 
+     // Encoder/Decoder state
+     int encoder_sample_rate_ = 16000;
+diff -ruN a/main/boards/common/wifi_board.cc b/main/boards/common/wifi_board.cc
+--- a/main/boards/common/wifi_board.cc	2026-11-28 22:22:25.895153370 +0800
++++ b/main/boards/common/wifi_board.cc	2026-11-28 22:22:25.906791621 +0800
+@@ -1,3 +1,8 @@
++// [xiaozhi-5cm] 預載的 Wi-Fi 清單（由 firmware/build.sh 依 device.env 產生）
++#if __has_include("xz5cm_config.h")
++#include "xz5cm_config.h"
++#endif
++#include <ssid_manager.h>
+ #include "wifi_board.h"
+ 
+ #include "display.h"
+@@ -54,7 +59,7 @@
+ 
+     // Initialize WiFi manager
+     WifiManagerConfig config;
+-    config.ssid_prefix = "Xiaozhi";
++    config.ssid_prefix = "XiaoYou";  // [xiaozhi-5cm] 小又
+     config.language = Lang::CODE;
+     config.show_ota_config = true;
+     config.show_sleep_config = true;
+@@ -67,6 +72,24 @@
+         snprintf(hostname, sizeof(hostname), "%s-%02X%02X", config.ssid_prefix.c_str(), mac[4], mac[5]);
+         config.station_hostname = hostname;
+     }
++#if defined(XZ5CM_WIFI_COUNT) && XZ5CM_WIFI_COUNT > 0
++    // [xiaozhi-5cm] 把預載清單補進 NVS：沒有的新增，密碼不同的更新。燒錄清掉 NVS 後也不用重新配網
++    {
++        auto& ssids = SsidManager::GetInstance();
++        for (const auto& w : kXz5cmWifi) {
++            bool same = false;
++            for (const auto& item : ssids.GetSsidList()) {
++                if (item.ssid == w.ssid) {
++                    same = (item.password == w.password);
++                    break;
++                }
++            }
++            if (!same) {
++                ssids.AddSsid(w.ssid, w.password);
++            }
++        }
++    }
++#endif
+     wifi_manager.Initialize(config);
+ 
+     // Set unified event callback - forward to NetworkEvent with SSID data
+diff -ruN a/main/CMakeLists.txt b/main/CMakeLists.txt
+--- a/main/CMakeLists.txt	2026-11-28 22:22:25.874240158 +0800
++++ b/main/CMakeLists.txt	2026-11-28 22:22:25.905422698 +0800
+@@ -935,6 +935,11 @@
+ )
+ list(APPEND SOURCES ${BOARD_SOURCES})
+ 
++# [xiaozhi-5cm] firmware/build.sh 產生 xz5cm_config.h 時，編入直連 OpenAI Realtime 的協定
++if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/xz5cm_config.h)
++    list(APPEND SOURCES "protocols/openai_realtime_protocol.cc")
++endif()
++
+ # Select one audio engine for each chip family
+ if(CONFIG_IDF_TARGET_ESP32S3 OR CONFIG_IDF_TARGET_ESP32P4 OR CONFIG_IDF_TARGET_ESP32S31)
+     list(APPEND SOURCES "audio/engines/afe_audio_engine.cc")

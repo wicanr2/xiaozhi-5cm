@@ -2,7 +2,11 @@
 # 上游: https://github.com/xinnan-tech/xiaozhi-esp32-server (v0.9.8)
 services:
   xiaozhi-server:
-    image: ghcr.io/xinnan-tech/xiaozhi-esp32-server:server_0.9.8
+    # 上游官方映像 server_0.9.8 加裝 OpenCC（見 Dockerfile），供簡繁轉換使用
+    image: xz5cm-server:0.9.8-zhtw
+    build:
+      context: .
+      dockerfile: Dockerfile
     container_name: xz5cm-server
     restart: unless-stopped
     environment:
@@ -16,6 +20,10 @@ services:
       # 對上游 v0.9.8 的最小修改，說明見 docs/02-bridge-and-prompt.md
       - ./patches/openai_responses.py:/opt/xiaozhi-esp32-server/core/providers/llm/openai_responses/openai_responses.py:ro
       - ./patches/helloHandle.py:/opt/xiaozhi-esp32-server/core/handle/helloHandle.py:ro
+      # 送往裝置與 TTS 的文字一律轉台灣繁體（OpenCC s2twp）
+      - ./patches/zhtw.py:/opt/xiaozhi-esp32-server/core/utils/zhtw.py:ro
+      - ./patches/sendAudioHandle.py:/opt/xiaozhi-esp32-server/core/handle/sendAudioHandle.py:ro
+      - ./patches/tts_base.py:/opt/xiaozhi-esp32-server/core/providers/tts/base.py:ro
     mem_limit: 2g
     cpus: 2
     pids_limit: 512

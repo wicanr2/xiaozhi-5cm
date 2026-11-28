@@ -1,0 +1,28 @@
+--- upstream-v0.9.8/core/providers/tts/base.py
++++ tts_base.py
+@@ -10,6 +10,7 @@
+ from core.utils import p3
+ from datetime import datetime
+ from core.utils import textUtils
++from core.utils.zhtw import to_tw  # [xiaozhi-5cm] 送往 TTS 與字幕的文字轉台灣繁體
+ from typing import Callable, Any, Optional
+ from abc import ABC, abstractmethod
+ from config.logger import setup_logging
+@@ -123,6 +124,8 @@
+         self.before_stop_play_files.append((file_audio, text))
+ 
+     def to_tts_stream(self, text, opus_handler: Callable[[bytes], None] = None) -> None:
++        # [xiaozhi-5cm] 先轉台灣繁體，語音與字幕用同一份文字
++        text = to_tw(text)
+         # 保留原始文本用于显示/上报
+         original_text = text
+         text = MarkdownCleaner.clean_markdown(text)
+@@ -193,6 +196,8 @@
+                 return None
+     
+     def to_tts(self, text):
++        # [xiaozhi-5cm] 先轉台灣繁體（喚醒回覆快取等走這裡）
++        text = to_tw(text)
+         # 保留原始文本用于日志/显示
+         original_text = text
+         text = MarkdownCleaner.clean_markdown(text)

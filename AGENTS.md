@@ -17,7 +17,7 @@
 |---|---|---|
 | 主機端裝置 | `/dev/ttyACM0`（`cdc_acm`） | `ls -l /dev/ttyACM0` |
 | USB ID | `303a:1001` Espressif USB JTAG/serial debug unit | `lsusb` |
-| 晶片 MAC | `9C:96:D5:xx:xx:xx` | `udevadm info` 的 `ID_SERIAL_SHORT` |
+| 晶片 MAC | `9C:96:D5:xx:xx:xx`（完整值見本機 `device.env`） | `udevadm info` 的 `ID_SERIAL_SHORT` |
 | 晶片 | ESP32-C3 (QFN32) rev v0.4，內建 4 MB flash | `esptool flash-id` |
 | 板子 SKU | `xmini-c3-v3`（上游 `main/boards/xmini/c3-v3`） | 開機 log |
 | 出廠韌體 | xiaozhi 2.3.0，ESP-IDF v5.5.4 | 開機 log |

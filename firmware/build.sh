@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # 在 Docker 內以 ESP-IDF v6.1 編譯 xmini-c3-v3 韌體，OTA URL 指向自架 bridge。
-# 用法: firmware/build.sh [OTA_URL]
-#   預設 OTA_URL=http://<本機 wlp9s0f0 IP>:8003/xiaozhi/ota/
+# 用法: [XZ5CM_MODE=realtime|bridge] firmware/build.sh [OTA_URL]
+#   realtime（預設，需要 device.env）：裝置直連 OpenAI Realtime，不需要 bridge
+#   bridge：走自架 bridge（除錯用），OTA_URL 預設 http://<本機 wlp9s0f0 IP>:8003/xiaozhi/ota/
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 UPSTREAM_TAG=v2.5.2
@@ -43,10 +44,22 @@ app += ["CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y",
 json.dump(cfg, open(path, "w", encoding="utf-8"), indent=4, ensure_ascii=False)
 PY
 
-# 套用本 repo 的韌體修改（firmware/patches/*.patch）
+# 套用本 repo 的韌體修改（firmware/patches/*.patch）與新增原始檔（firmware/src/）
 for pf in "$ROOT"/firmware/patches/*.patch; do
   git -C "$WORK" apply --verbose "$pf"
 done
+cp -r "$ROOT/firmware/src/." "$WORK/"
+
+# 產生 main/xz5cm_config.h（金鑰與 Wi-Fi 密碼只寫進 build/，不進版控）
+MODE=${XZ5CM_MODE:-realtime}
+if [[ -f "$ROOT/device.env" ]]; then
+  timeout 60 docker run --rm --network none --user "$(id -u):$(id -g)" \
+    --memory 256m --cpus 1 --pids-limit 64 --log-opt max-size=10m --log-opt max-file=3 \
+    -v "$ROOT":/r:ro -v "$WORK/main":/out xz5cm-imgtool:1 \
+    python -I /r/tools/scripts/gen_xz5cm_config.py /r/device.env /r/firmware/instructions.txt /out/xz5cm_config.h "$MODE"
+elif [[ "$MODE" == "realtime" ]]; then
+  echo "直連模式需要 device.env（由 device.env.example 複製）" >&2; exit 1
+fi
 
 # 產生 OLED 圖片：太陽圖示（repo 內）與全家福（assets/private/，不進版控，沒有就略過）
 IMG_TOOL=xz5cm-imgtool:1
