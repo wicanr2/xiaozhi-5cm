@@ -1,0 +1,23 @@
+# 自架 xiaozhi bridge：裝置 <-> (WebSocket/Opus) <-> 本服務 <-> OpenAI / DeepSeek
+# 上游: https://github.com/xinnan-tech/xiaozhi-esp32-server (v0.9.8)
+services:
+  xiaozhi-server:
+    image: ghcr.io/xinnan-tech/xiaozhi-esp32-server:server_0.9.8
+    container_name: xz5cm-server
+    restart: unless-stopped
+    environment:
+      - TZ=Asia/Taipei
+    ports:
+      - "8000:8000"   # WebSocket：裝置語音通道
+      - "8003:8003"   # HTTP：OTA 介面（回傳 WebSocket 位址）
+    volumes:
+      # 只掛 data/，裡面放 render-config.sh 產生的 .config.yaml
+      - ./data:/opt/xiaozhi-esp32-server/data
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 512
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

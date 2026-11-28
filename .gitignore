@@ -1,0 +1,16 @@
+# 出廠韌體備份：含廠商程式與裝置 NVS，不公開
+backup/
+# 機密
+.env
+*.env.local
+server/data/.config.yaml
+# 上游原始碼與建置產物
+third_party/
+build/
+*.bin
+!docs/**/*.bin
+__pycache__/
+build-fw.log
+server/.env
+server/data/*
+!server/data/.gitkeep
