@@ -1,0 +1,25 @@
+[package]
+name = "xiaoyou"
+version = "0.1.0"
+edition = "2021"
+resolver = "2"
+
+[[bin]]
+name = "xiaoyou"
+harness = false
+
+[profile.release]
+opt-level = "s"
+debug = true
+
+[profile.dev]
+debug = true
+opt-level = "z"
+
+[dependencies]
+log = "0.4.35"
+anyhow = "1.0.105"
+esp-idf-svc = { version = "0.54.2", features = ["critical-section"] }
+
+[build-dependencies]
+embuild = "0.33.7"

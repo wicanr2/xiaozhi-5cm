@@ -23,6 +23,8 @@ namespace {
 constexpr int kUlawRate = 8000;          // audio/pcmu 固定 8 kHz，1 byte = 1 樣本
 constexpr int64_t kStopTailUs = 400000;  // 估算播放結束後再多等 0.4 秒才收尾
 constexpr const char* kEndToolName = "end_conversation";
+constexpr size_t kUlawChunk = 480;          // 60 ms；整包一次解碼會要求約 19 KB 連續記憶體
+constexpr int64_t kIdleTimeoutUs = 15000000;  // 聆聽中 15 秒沒人說話就結束對話
 
 std::string Base64Encode(const uint8_t* data, size_t len) {
     size_t out_len = 0;
@@ -73,12 +75,24 @@ OpenAIRealtimeProtocol::OpenAIRealtimeProtocol() {
         .skip_unhandled_events = true,
     };
     esp_timer_create(&args, &stop_timer_);
+    esp_timer_create_args_t idle_args = {
+        .callback = &OpenAIRealtimeProtocol::IdleTimerCallback,
+        .arg = this,
+        .dispatch_method = ESP_TIMER_TASK,
+        .name = "rt_idle",
+        .skip_unhandled_events = true,
+    };
+    esp_timer_create(&idle_args, &idle_timer_);
 }
 
 OpenAIRealtimeProtocol::~OpenAIRealtimeProtocol() {
     if (stop_timer_ != nullptr) {
         esp_timer_stop(stop_timer_);
         esp_timer_delete(stop_timer_);
+    }
+    if (idle_timer_ != nullptr) {
+        esp_timer_stop(idle_timer_);
+        esp_timer_delete(idle_timer_);
     }
 }
 
@@ -117,6 +131,7 @@ bool OpenAIRealtimeProtocol::IsAudioChannelOpened() const {
 void OpenAIRealtimeProtocol::CloseAudioChannel(bool send_goodbye) {
     (void)send_goodbye;
     CancelStop();
+    if (idle_timer_ != nullptr) esp_timer_stop(idle_timer_);
     {
         std::lock_guard<std::mutex> lock(mutex_);
         speaking_ = false;
@@ -354,17 +369,24 @@ void OpenAIRealtimeProtocol::HandleEvent(const cJSON* root) {
     if (strcmp(type, "response.output_audio.delta") == 0) {
         const char* delta = StrItem(root, "delta");
         if (delta == nullptr) return;
-        auto packet = std::make_unique<AudioStreamPacket>();
-        if (!Base64Decode(delta, packet->payload)) return;
-        packet->sample_rate = kUlawRate;
-        packet->frame_duration = server_frame_duration_;
-        int64_t now = esp_timer_get_time();
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            playback_end_us_ = std::max(playback_end_us_, now) +
-                               static_cast<int64_t>(packet->payload.size()) * 1000000 / kUlawRate;
+        std::vector<uint8_t> ulaw;
+        if (!Base64Decode(delta, ulaw)) return;
+        // 切成 60 ms 小包送去播放。Application 推佇列時會等待，佇列滿就卡住這裡的接收，
+        // 由 TCP 流量控制讓伺服器放慢，不會把整段回答一次堆進 RAM。
+        for (size_t off = 0; off < ulaw.size(); off += kUlawChunk) {
+            size_t n = std::min(kUlawChunk, ulaw.size() - off);
+            auto packet = std::make_unique<AudioStreamPacket>();
+            packet->payload.assign(ulaw.begin() + off, ulaw.begin() + off + n);
+            packet->sample_rate = kUlawRate;
+            packet->frame_duration = server_frame_duration_;
+            int64_t now = esp_timer_get_time();
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                playback_end_us_ = std::max(playback_end_us_, now) +
+                                   static_cast<int64_t>(n) * 1000000 / kUlawRate;
+            }
+            if (on_incoming_audio_) on_incoming_audio_(std::move(packet));
         }
-        if (on_incoming_audio_) on_incoming_audio_(std::move(packet));
     } else if (strcmp(type, "response.output_audio_transcript.delta") == 0) {
         const char* delta = StrItem(root, "delta");
         if (delta) {
@@ -375,6 +397,7 @@ void OpenAIRealtimeProtocol::HandleEvent(const cJSON* root) {
         EmitSentence(true);
     } else if (strcmp(type, "response.created") == 0) {
         CancelStop();
+        if (idle_timer_ != nullptr) esp_timer_stop(idle_timer_);
         bool start = false;
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -420,6 +443,7 @@ void OpenAIRealtimeProtocol::HandleEvent(const cJSON* root) {
         if (!wait_tool) ScheduleStop();
     } else if (strcmp(type, "input_audio_buffer.speech_started") == 0) {
         ESP_LOGI(TAG, "speech started");
+        if (idle_timer_ != nullptr) esp_timer_stop(idle_timer_);
     } else if (strcmp(type, "input_audio_buffer.speech_stopped") == 0) {
         ESP_LOGI(TAG, "speech stopped");
     } else if (strcmp(type, "session.created") == 0 || strcmp(type, "session.updated") == 0) {
@@ -534,15 +558,33 @@ void OpenAIRealtimeProtocol::StopTimerCallback(void* arg) {
     }
     self->EmitJson("{\"type\":\"tts\",\"state\":\"stop\"}");
     if (close) {
-        // 道別說完後關閉連線；在獨立 task 裡做，避免在 esp_timer task 裡跑 TLS 關閉
-        xTaskCreate(
-            [](void* p) {
-                auto s = static_cast<OpenAIRealtimeProtocol*>(p);
-                s->websocket_.reset();
-                if (s->on_audio_channel_closed_) s->on_audio_channel_closed_();
-                vTaskDelete(nullptr);
-            },
-            "rt_close", 4096, self, 3, nullptr);
+        self->CloseFromTask();
+    } else {
+        self->StartIdleTimer();
     }
+}
+
+void OpenAIRealtimeProtocol::StartIdleTimer() {
+    if (idle_timer_ == nullptr) return;
+    esp_timer_stop(idle_timer_);
+    esp_timer_start_once(idle_timer_, kIdleTimeoutUs);
+}
+
+void OpenAIRealtimeProtocol::IdleTimerCallback(void* arg) {
+    auto self = static_cast<OpenAIRealtimeProtocol*>(arg);
+    ESP_LOGI(TAG, "No speech for %d s, end conversation", (int)(kIdleTimeoutUs / 1000000));
+    self->CloseFromTask();
+}
+
+void OpenAIRealtimeProtocol::CloseFromTask() {
+    // 在獨立 task 裡做，避免在 esp_timer task 裡跑 TLS 關閉
+    xTaskCreate(
+        [](void* p) {
+            auto s = static_cast<OpenAIRealtimeProtocol*>(p);
+            s->CloseAudioChannel();
+            if (s->on_audio_channel_closed_) s->on_audio_channel_closed_();
+            vTaskDelete(nullptr);
+        },
+        "rt_close", 4096, this, 3, nullptr);
 }
 #endif  // XZ5CM_OPENAI_REALTIME

@@ -1,0 +1,17 @@
+[build]
+target = "riscv32imc-esp-espidf"
+
+[target.'cfg(target_os = "espidf")']
+linker = "ldproxy"
+# ESP-IDF v6 預設 picolibc，需要 espidf_picolibc（esp-rs/esp-idf CI 的設定）
+rustflags = ["--cfg", "espidf_time64", "--cfg", "espidf_picolibc"]
+
+[unstable]
+build-std = ["std", "panic_abort"]
+
+[env]
+MCU = "esp32c3"
+ESP_IDF_VERSION = "v6.1"
+# 使用容器內已安裝的 ESP-IDF（$IDF_PATH），不另外下載
+ESP_IDF_TOOLS_INSTALL_DIR = "fromenv"
+ESP_IDF_SDKCONFIG_DEFAULTS = "sdkconfig.defaults"

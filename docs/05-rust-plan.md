@@ -1,0 +1,79 @@
+# Rust 版韌體規劃
+
+目標是用 Rust 重寫整套韌體：裝置直連 OpenAI Realtime，並提供 WebSocket 指令介面管理 Wi-Fi 清單。C++ 版（xiaozhi-esp32 加本 repo 的 patch）繼續當可用的基準，Rust 版逐關追上。
+
+## 前提
+
+C3 只有約 400 KB SRAM、沒有 PSRAM，執行中可用 heap 約 60 到 100 KB。換語言不會多出記憶體。C++ 版遇到的當機（一次配置 19 KB 失敗）是 heap 碎片化，Rust 也要用同樣的設計避免：固定大小的小緩衝、串流處理、流量控制。Rust 能帶來的是記憶體安全、所有權讓並行程式比較不容易出錯，以及型別清楚的狀態機。
+
+## 技術選擇
+
+| 項目 | 選擇 | 依據 |
+|---|---|---|
+| 執行環境 | std，`esp-idf-svc` 0.54 系列，跑在 ESP-IDF v6.1 上 | esp-rs/esp-idf CI 有測 `riscv32imc-esp-espidf` 加 v6.1；no_std 路線的 I2S、Wi-Fi、ADC 仍是 unstable |
+| 工具鏈 | 釘版 nightly 加 `rust-src`（`-Zbuild-std`），自建 Docker 映像，以 `espressif/idf:v6.1` 為底 | 上游 CI 釘 `nightly-2026-10-19`，註明新版 nightly 曾因 libc 變更編不過 |
+| v6 設定 | `--cfg espidf_picolibc` | esp-idf-sys BUILD-OPTIONS.md |
+| WebSocket | 先試 `EspWebSocketClient`，緩衝設 8 KB；遇到大訊框拆包問題就改用 esp-idf-sys 直接呼叫 C 的 `esp_websocket_client` | esp-idf-svc issue #666：超過緩衝的訊框無法重組。OpenAI 單則訊息實測最大 4,475 bytes |
+| 音訊 codec | 透過 remote component `espressif/esp_codec_dev` 初始化 ES8311 | 有 S3 上的 Rust 前例（jmorille/esp32-s3-korvo2-rs） |
+| 喚醒詞 | remote component `espressif/esp-sr` 加 bindgen，從 assets 分區 mmap 後 `srmodel_load` | 有 S3 前例；C3 無前例，要實測 |
+| 螢幕 | `ssd1306` 加 `embedded-graphics`；繁體字型自訂點陣格式存 assets 分區，自寫 `TextRenderer` | `u8g2-fonts` 只有簡體字集 |
+
+## 分關計畫
+
+每一關都有過關條件，沒過就停下來重新評估，不往下堆功能。
+
+| 關卡 | 內容 | 過關條件 |
+|---|---|---|
+| R0 工具鏈 | 鎖版 Docker 映像，編出 C3 的 hello world，燒錄、讀 log | 映像可重現；hello world 開機正常 |
+| R1 網路與直連 | Wi-Fi 三組預設 SSID 挑最強連線；wss 連 OpenAI，送 `session.update`，收送 G.711（先用固定音檔代替麥克風） | 能收到完整語音回覆；記錄連線前後與對話中的最低 free heap、largest free block，和 C++ 版比較 |
+| R2 音訊 | ES8311 + I2S 全雙工；麥克風 24 kHz 轉 8 kHz μ-law 上傳，下行 μ-law 轉 24 kHz 播放；流量控制 | 實機一問一答有聲音；長回答不掉音、不當機 |
+| R3 指令介面 | 裝置上的 WebSocket 指令伺服器（見下節），先做 Wi-Fi 清單管理 | 從主機用腳本新增、刪除、列出 Wi-Fi，重開機後生效 |
+| R4 喚醒詞 | WakeNet9s FFI，「你好小智」 | 喚醒率與 C++ 版相當；heap 不低於 R1 量測值太多 |
+| R5 螢幕 | SSD1306、狀態列、繁體字幕、全家福相框、太陽圖示 | 畫面與 C++ 版相當 |
+| R6 收尾 | 按鍵、電量、省電、本機工具（音量、狀態）、`end_conversation`、閒置 15 秒回待命 | 連續使用一天無當機 |
+
+R1 是第一個決策點：如果 Rust 版的最低 heap 比 C++ 版少太多，連 TLS 都放不下，就改成只在 C++ 版加指令介面，Rust 版暫停。
+
+## Wi-Fi 指令介面
+
+裝置在區網開一個 WebSocket 伺服器，用 JSON 指令管理設定。Bridge 已不在正式架構裡，所以指令直接送到裝置。
+
+| 項目 | 設計 |
+|---|---|
+| 位址 | `ws://<裝置 IP>/ctl`，另以 mDNS 廣播 `xiaoyou.local` |
+| 認證 | 連線後第一則必須是 `{"cmd":"auth","token":"..."}`，token 由 `device.env` 的 `CONTROL_TOKEN` 編進韌體；錯誤就斷線 |
+| 何時開 | 連上 Wi-Fi 後常駐，只占一個連線；對話中仍可用 |
+
+指令：
+
+| 指令 | 範例 | 回應 |
+|---|---|---|
+| 列出 | `{"cmd":"wifi.list"}` | `{"ok":true,"networks":[{"ssid":" asus-1066f","rssi":-46,"connected":true}]}`，不回傳密碼 |
+| 設定整份清單 | `{"cmd":"wifi.set","networks":[{"ssid":"...","password":"..."}]}`，最多三組 | `{"ok":true}`，寫入 NVS |
+| 新增或更新一組 | `{"cmd":"wifi.add","ssid":"...","password":"..."}` | 超過三組時回錯誤 |
+| 刪除 | `{"cmd":"wifi.remove","ssid":"..."}` | `{"ok":true}` |
+| 掃描 | `{"cmd":"wifi.scan"}` | 附近 AP 與訊號 |
+| 套用 | `{"cmd":"wifi.apply"}` | 依新清單重新連線；連不上會退回原本的網路 |
+| 狀態 | `{"cmd":"status"}` | 版本、IP、目前 SSID、free heap、最低 heap |
+| 重開機 | `{"cmd":"reboot"}` | 回應後重開 |
+
+主機端提供 `tools/ctl.py`，例如 `tools/ctl.py wifi add WJYAndroidAP`，密碼從 `device.env` 讀，不出現在命令列歷史。
+
+## 目錄
+
+```
+rust/
+  Dockerfile          鎖版工具鏈（espressif/idf:v6.1 + nightly + espflash）
+  Cargo.toml
+  rust-toolchain.toml
+  sdkconfig.defaults
+  build.rs
+  src/
+    main.rs
+    wifi.rs           多 SSID、NVS 清單
+    realtime.rs       OpenAI Realtime 協定與事件狀態機
+    audio.rs          I2S、ES8311、G.711、重取樣
+    ctl.rs            WebSocket 指令伺服器
+```
+
+金鑰、Wi-Fi 密碼、控制 token 一樣由 `device.env` 在建置時產生，只存在 `rust/target/`，不進版控。

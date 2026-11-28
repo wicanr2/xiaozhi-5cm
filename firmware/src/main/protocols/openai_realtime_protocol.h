@@ -39,6 +39,7 @@ public:
 private:
     std::unique_ptr<WebSocket> websocket_;
     esp_timer_handle_t stop_timer_ = nullptr;
+    esp_timer_handle_t idle_timer_ = nullptr;  // 聆聽中太久沒人說話就結束對話
     std::mutex mutex_;
 
     // 目前這一段回覆的狀態
@@ -62,5 +63,8 @@ private:
     void ScheduleStop();
     void CancelStop();
     void CallLocalTool(const std::string& name, const std::string& call_id, const char* arguments);
+    void StartIdleTimer();
+    void CloseFromTask();  // 在獨立 task 裡斷線並通知 Application 回待命
     static void StopTimerCallback(void* arg);
+    static void IdleTimerCallback(void* arg);
 };

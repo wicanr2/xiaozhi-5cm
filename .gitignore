@@ -16,3 +16,4 @@ server/data/*
 !server/data/.gitkeep
 assets/private/
 device.env
+build-*.log
