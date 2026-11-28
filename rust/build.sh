@@ -19,9 +19,9 @@ img() {
 }
 img /a/oled/sun-icon.png sun 32 32 /out/sun.c /out/sun.png --mode threshold --threshold 128 --invert --contrast 1.0 --raw /out/sun.raw
 rm -f target/generated/family.raw target/generated/kws.tflite
-# 喚醒詞模型（訓練產出，私人資料訓練，不進版控）
-if [[ -f ../assets/private/kws/model/nihao_liangliang.tflite ]]; then
-  cp ../assets/private/kws/model/nihao_liangliang.tflite target/generated/kws.tflite
+# 喚醒詞模型「你好亮亮」（tools/kws/train 產出，放 assets/kws/ 隨 repo 發布）
+if [[ -f assets/kws/nihao_liangliang.tflite ]]; then
+  cp assets/kws/nihao_liangliang.tflite target/generated/kws.tflite
 fi
 if [[ -f ../assets/private/family.png ]]; then
   img /a/private/family.png family 64 64 /out/family.c /out/family.png \

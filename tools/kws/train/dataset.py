@@ -311,8 +311,8 @@ def real_noise(n, rng, pieces):
     ramp = np.linspace(0, 1, fade, dtype=np.float32)
     while t < n:
         p = pieces[rng.randint(len(pieces))]
-        a = rng.randint(0, max(1, len(p) - int(0.3 * SR)))
-        seg = p[a:a + rng.randint(int(0.3 * SR), int(3 * SR))].copy()
+        a = rng.randint(0, max(1, len(p) - int(0.15 * SR)))
+        seg = p[a:a + rng.randint(int(0.15 * SR), int(3 * SR))].copy()
         if len(seg) > 2 * fade:
             seg[:fade] *= ramp; seg[-fade:] *= ramp[::-1]
         place(out, seg, t)
@@ -405,10 +405,11 @@ def real_gain(rng):
     return 10 ** (rng.uniform(-4, 8) / 20)
 
 
-def gaps_from_recording(x, margin=0.4, min_len=0.3):
+def gaps_from_recording(x, margin=0.15, min_len=0.15):
     """segment.py 的反向：20 ms 一幀算 RMS，門檻 = 第 20 百分位 + 12 dB；
-    凡超過門檻的幀（不論長短）前後各擴 margin 秒（segment 切段時留 0.15 秒，再加 0.25 秒保險）排除，
-    剩下長度 ≥ min_len 秒的空檔當底噪。回傳 [(start, end)]（樣本）。"""
+    凡超過門檻的幀（不論長短，比 segment 只認 ≥ 0.35 秒的段更嚴）前後各擴 margin 秒（同 segment 切段留的 0.15 秒）排除，
+    剩下長度 ≥ min_len 秒的空檔當底噪。robot-pos-1.wav 實測：margin 0.15 到 0.4 秒時空檔 RMS 都在 -55 dBFS，
+    沒有語音漏進來。回傳 [(start, end)]（樣本）。"""
     hop = int(SR * 0.02)
     n = len(x) // hop
     db = 20 * np.log10(np.sqrt(np.mean(x[:n * hop].reshape(n, hop) ** 2, axis=1) + 1e-12))
@@ -437,7 +438,7 @@ def load_noise(rec_paths, file_paths, eval_frac=0.2):
         sec = {"train": 0.0, "eval": 0.0}
         for a, b in gaps:
             for s, (lo, hi) in (("train", (a, min(b, cut))), ("eval", (max(a, cut), b))):
-                if hi - lo >= int(0.3 * SR):
+                if hi - lo >= int(0.15 * SR):
                     pools[s].append(x[lo:hi].copy()); sec[s] += (hi - lo) / SR
         info[os.path.basename(p)] = {"gaps": len(gaps), "seconds": {k: round(v, 1) for k, v in sec.items()},
                                      "gap_rms_dbfs": round(20 * np.log10(rms(np.concatenate([x[a:b] for a, b in gaps])) + 1e-12), 1) if gaps else None}

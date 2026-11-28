@@ -13,6 +13,10 @@ LOG_MOUNT=()
 if test -f "$REPO/build-kws-synth.log"; then
   LOG_MOUNT=(-v "$REPO/build-kws-synth.log:/src/build-kws-synth.log:ro")
 fi
+# 真實底噪：機器人麥克風長錄音（取無語音空檔）與純環境音。session-1.wav 是筆電麥克風錄的，不用。
+NOISE_ARGS=()
+test -f "$REPO/assets/private/kws/real/dad/robot-pos-1.wav" && NOISE_ARGS+=(--noise-rec /data/real/dad/robot-pos-1.wav)
+test -f "$REPO/assets/private/kws/real/test/probe.wav" && NOISE_ARGS+=(--noise-file /data/real/test/probe.wav)
 exec timeout "${KWS_TIMEOUT:-4h}" docker run --rm --network none \
   --user "$(id -u):$(id -g)" -e HOME=/tmp \
   --memory 8g --cpus 8 --pids-limit 1024 \
@@ -26,4 +30,5 @@ exec timeout "${KWS_TIMEOUT:-4h}" docker run --rm --network none \
   -v "$OUT:/out" \
   xz5cm-kws-train:1 \
   python train.py --synth /data/synth --real /data/real --synth-py /src/kws/synth.py \
-    --synth-log /src/build-kws-synth.log --out /out --workers 8 "$@"
+    --synth-log /src/build-kws-synth.log --out /out --workers 8 \
+    "${NOISE_ARGS[@]}" "$@"

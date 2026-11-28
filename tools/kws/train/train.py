@@ -63,6 +63,38 @@ def _stream_job(args):
     return F.to_u16(feat), marks, len(audio), kind
 
 
+def _train_stream_job(args):
+    """訓練用連續串流：train 的一般語句、易混淆詞、正樣本混在一起，frontend 連續跑（和裝置一樣不 reset），
+    每 10 幀取一個視窗（起點相位隨機）。視窗結尾在關鍵詞結尾後 -0.02 到 0.5 秒標 1；
+    -0.35 到 -0.02 秒與 0.5 到 0.9 秒是模糊區不取；其餘標 0，負視窗只保留 neg_keep 比例。"""
+    seed, bg, real_mult, neg_keep = args
+    rng = np.random.RandomState(seed)
+    pools = G["pools"]["train"]
+    items = list(pools["speech"]) + list(pools["neg"]) + list(pools["pos_synth"]) + list(pools["pos_real"]) * real_mult
+    rng.shuffle(items)
+    audio, marks, kind = D.build_stream(items, rng, pools, kind_bg=bg, gap=(0.3, 1.5))
+    feat = G["fe"].run(F.to_int16(audio))
+    phase = rng.randint(10)
+    idx = np.arange(F.N_FRAMES + phase, len(feat) + 1, 10)
+    ends = F.HOP * (idx - 1) + F.WIN
+    kw = np.array([e for k, _, e in marks if k == "pos"])
+    real_kw = np.array([e for (k, _, e), c in zip(marks, items) if k == "pos" and c.voice.startswith("real:")])
+    out, ys, reals = [], [], []
+    for i, e in zip(idx, ends):
+        d = (e - kw) / F.SR if len(kw) else np.array([9.0])
+        if np.any((d >= -0.02) & (d <= 0.5)):
+            y = 1
+        elif np.any(((d > -0.35) & (d < -0.02)) | ((d > 0.5) & (d < 0.9))):
+            continue
+        else:
+            y = 0
+            if rng.rand() > neg_keep:
+                continue
+        out.append(F.to_u16(feat[i - F.N_FRAMES:i])); ys.append(y)
+        reals.append(bool(y and len(real_kw) and np.any(np.abs((e - real_kw) / F.SR - 0.24) <= 0.27)))
+    return np.stack(out), np.array(ys), np.array(reals), len(audio)
+
+
 LABEL = {"pos": 1, "posmid": 1, "posclean": 1, "trunc": 0, "neg": 0, "negclean": 0,
          "speech": 0, "speechclean": 0, "bg": 0}
 
@@ -94,6 +126,12 @@ def generate(pool, jobs, desc):
     t = time.time()
     feats = pool.map(_job, [j[:4] for j in jobs], chunksize=32)
     print(f"  {desc}: {len(jobs)} 筆，{time.time() - t:.0f} 秒", flush=True)
+    def option(res, T):
+        d = res[round((T - 0.5) / 255.0, 6)]
+        return {k: {kk: (round(vv, 4) if isinstance(vv, float) else vv) for kk, vv in v.items()
+                    if kk in ("recall", "fa_per_hour", "events", "hours")} for k, v in d.items()}
+    options = {str(T): option(ts_q, T) for T in sorted({u8_of(final_thr), 204, 240})}
+
     meta = {"kind": np.array([j[0] for j in jobs]), "text": np.array([j[4] for j in jobs]),
             "real": np.array([j[5] for j in jobs]), "y": np.array([LABEL[j[0]] for j in jobs], np.float32)}
     return np.stack(feats), meta
@@ -175,6 +213,11 @@ class TFLiteScorer:
             self.it.invoke()
             out[k] = (int(self.it.get_tensor(self.o["index"])[0, 0]) - self.ozp) * self.osc
         return out
+
+
+def u8_of(thr):
+    """機率門檻 (T - 0.5) / 255 轉回裝置端 0..255 的 T。"""
+    return int(round(thr * 255 + 0.5))
 
 
 def stream_windows(feat_u16, stride=10):
@@ -328,7 +371,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--cache", default="")
     ap.add_argument("--workers", type=int, default=8)
-    ap.add_argument("--epochs", type=int, default=40)
+    ap.add_argument("--epochs", type=int, default=30)
     ap.add_argument("--quick", action="store_true", help="小規模試跑")
     ap.add_argument("--real-split", default="auto", choices=["auto", "person", "time"])
     ap.add_argument("--real-mult", type=int, default=4, help="真人正樣本的增強倍數（相對合成）")
@@ -406,6 +449,20 @@ def main():
                 for (f, m, n, k), tag in zip(res, tags):
                     hrs[tag] = hrs.get(tag, 0) + n / F.SR / 3600
                 print(f"  {s} 串流: " + "，".join(f"{k} {v:.2f} 小時" for k, v in hrs.items()) + f"（{time.time() - t:.0f} 秒）", flush=True)
+            # 訓練用連續串流視窗（frontend 長時間連續狀態，與裝置一致）
+            t = time.time()
+            r = np.random.RandomState(a.seed + 20)
+            sj = [(int(r.randint(2**31)), bgs[p % len(bgs)], 2, 0.2) for p in range(1 if q else 5)]
+            res = pool.map(_train_stream_job, sj, chunksize=1)
+            Xs = np.concatenate([x for x, _, _, _ in res]); ys = np.concatenate([y for _, y, _, _ in res])
+            rs = np.concatenate([rr for _, _, rr, _ in res])
+            hrs = sum(n for *_, n in res) / F.SR / 3600
+            print(f"  train 串流視窗: {len(ys)} 筆（正 {int(ys.sum())}），{hrs:.2f} 小時，{time.time() - t:.0f} 秒", flush=True)
+            X, M = data["train"]
+            M = {"kind": np.concatenate([M["kind"], np.where(ys > 0, "spos", "sneg")]),
+                 "text": np.concatenate([M["text"], np.array([""] * len(ys))]),
+                 "real": np.concatenate([M["real"], rs]), "y": np.concatenate([M["y"], ys.astype(np.float32)])}
+            data["train"] = (np.concatenate([X, Xs]), M)
         np.savez(cache, data=np.array(data, dtype=object))
 
     print("== 訓練", flush=True)
@@ -424,19 +481,32 @@ def main():
     print(f"  參數 {model.count_params()}，MAC {macs}", flush=True)
     npos = ytr.sum(); nneg = len(ytr) - npos
     cw = {0: 1.0, 1: float(nneg / max(npos, 1)) * 0.5}
-    model.compile(optimizer=keras.optimizers.Adam(2e-3), loss="binary_crossentropy",
+    model.compile(optimizer=keras.optimizers.AdamW(3e-3, weight_decay=5e-4), loss="binary_crossentropy",
                   metrics=[keras.metrics.AUC(name="auc")])
     ckpt = os.path.join(a.out, "best.keras")
     cb = [keras.callbacks.ModelCheckpoint(ckpt, monitor="val_loss", save_best_only=True, verbose=0),
           keras.callbacks.ReduceLROnPlateau(monitor="val_loss", factor=0.5, patience=4, min_lr=1e-5),
-          keras.callbacks.EarlyStopping(monitor="val_loss", patience=10, restore_best_weights=True)]
-    hist = model.fit(xtr, ytr, batch_size=128, epochs=3 if q else a.epochs, validation_data=(xva, yva),
-                     class_weight=cw, callbacks=cb, verbose=2, shuffle=True)
+          keras.callbacks.EarlyStopping(monitor="val_loss", patience=8, restore_best_weights=True)]
+    def specaug(x, y):
+        """特徵域遮罩：一半樣本遮 0 到 4 個頻帶與 0 到 12 幀（填 0，frontend 安靜時本來就輸出 0）。"""
+        b = tf.shape(x)[0]
+        f0 = tf.random.uniform([b, 1, 1, 1], 0, F.N_MEL, tf.int32); fw = tf.random.uniform([b, 1, 1, 1], 0, 5, tf.int32)
+        t0 = tf.random.uniform([b, 1, 1, 1], 0, F.N_FRAMES, tf.int32); tw = tf.random.uniform([b, 1, 1, 1], 0, 13, tf.int32)
+        fr = tf.range(F.N_MEL)[None, None, :, None]; tr = tf.range(F.N_FRAMES)[None, :, None, None]
+        m = ((fr >= f0) & (fr < f0 + fw)) | ((tr >= t0) & (tr < t0 + tw))
+        m = m & (tf.random.uniform([b, 1, 1, 1]) < 0.5)
+        return tf.where(m, tf.zeros_like(x), x), y
+
+    ds = (tf.data.Dataset.from_tensor_slices((xtr, ytr)).shuffle(len(ytr), seed=a.seed, reshuffle_each_iteration=True)
+          .batch(256).map(specaug, num_parallel_calls=4).prefetch(4))
+    hist = model.fit(ds, epochs=3 if q else a.epochs, validation_data=(xva, yva), batch_size=256,
+                     class_weight=cw, callbacks=cb, verbose=2)
     model = keras.models.load_model(ckpt)
     os.remove(ckpt)
 
-    # 門檻以裝置端的 0..255 表示（p = u8 / 256，int8 輸出 q 對應 u8 = q + 128），掃 12, 15, ..., 252（含 204）
-    thresholds = np.round(np.arange(12, 255, 3) / 256.0, 6)
+    # 門檻以裝置端的 0..255 表示：rust/components/xz_kws/xz_kws.cc 算 v = lroundf(p × 255)，
+    # rust/src/kws.rs 判 v >= T。等價於 p >= (T - 0.5) / 255。掃 T = 12, 15, ..., 252（含 204）
+    thresholds = np.round((np.arange(12, 255, 3) - 0.5) / 255.0, 6)
     report = {}
 
     def evaluate(scorer, name):
@@ -466,9 +536,9 @@ def main():
         out["test_stream"] = ts[thr]
         out["test_stream_sweep"] = {t: {k: {kk: (round(vv, 4) if isinstance(vv, float) else vv)
                                             for kk, vv in d.items() if kk in ("fa_per_hour", "recall", "events")}
-                                        for k, d in ts[t].items()} for t in sorted(ts) if int(round(t * 256)) % 12 == 0}
-        out["threshold_u8"] = int(round(thr * 256))
-        d204 = 204 / 256.0
+                                        for k, d in ts[t].items()} for t in sorted(ts) if u8_of(t) % 12 == 0}
+        out["threshold_u8"] = u8_of(thr)
+        d204 = round((204 - 0.5) / 255.0, 6)
         out["test_stream_at_u8_204"] = {k: {kk: (round(vv, 4) if isinstance(vv, float) else vv) for kk, vv in d.items()
                                             if kk in ("fa_per_hour", "recall", "events", "hit", "n_kw", "hours", "fa_utts")}
                                         for k, d in ts[round(d204, 6)].items()}
@@ -508,7 +578,7 @@ def main():
     report["int8_threshold_from_val"] = thr_q
     final_thr = thr_q
     report["int8"] = summarize(r_q, sva_q, ste_q, vs_q, ts_q, final_thr)
-    q_thr = int(round(final_thr / sc.osc + sc.ozp))
+    q_thr = int(np.ceil(final_thr / sc.osc + sc.ozp - 1e-9))
 
     meta = {
         "model": "nihao_liangliang.tflite",
@@ -523,9 +593,10 @@ def main():
                      "pcan": {"strength": 0.95, "offset": 80, "gain_bits": 21}, "log_scale_shift": 6,
                      "float_scale": F.FLOAT_SCALE, "normalization": "none"},
         "detection": {"infer_every_frames": 10, "consecutive": 3, "refractory_s": 2.0,
-                      "threshold": final_thr, "threshold_int8": q_thr, "threshold_u8": int(round(final_thr * 256)),
-                      "threshold_u8_note": "裝置端 0..255：u8 = int8 輸出 + 128，觸發條件 u8 >= threshold_u8（p = u8 / 256）",
-                      "threshold_selection": "val 串流：一般語音誤喚醒 ≤ 0.5 次/時，易混淆詞每句觸發率 ≤ 5%，取最低門檻"},
+                      "threshold": final_thr, "threshold_int8": q_thr, "threshold_u8": u8_of(final_thr),
+                      "threshold_u8_note": "裝置端 v = lroundf(p × 255)，v >= threshold_u8 計一次命中（xz_kws.cc、kws.rs）；等價 p >= (T - 0.5) / 255；threshold_int8 是同一門檻在 int8 輸出上的值",
+                      "threshold_selection": "val 串流：一般語音誤喚醒 ≤ 0.5 次/時，易混淆詞每句觸發率 ≤ 5%，取最低門檻",
+                      "threshold_u8_options_test_int8": options},
         "model_info": {"params": int(model.count_params()), "macs": macs, "mac_by_layer": mac_rows,
                        "tflite_bytes": len(tfl), "arena_estimate": arena},
         "data": {"clips": counts, "voices": voices, "scan_info": info, "windows": {s: int(len(data[s][1]["y"])) for s in ("train", "val", "test")},

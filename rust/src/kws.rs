@@ -8,7 +8,8 @@ use log::info;
 static MODEL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/kws.tflite"));
 const WINDOW_FRAMES: i32 = 120;
 const STRIDE_FRAMES: i32 = 10;
-const ARENA_BYTES: usize = 40 * 1024;
+/// 實測用 23,480 bytes（nihao_liangliang.tflite），留一點餘裕
+const ARENA_BYTES: usize = 28 * 1024;
 /// 連續幾次推論超過門檻才喚醒
 const CONSECUTIVE: usize = 3;
 

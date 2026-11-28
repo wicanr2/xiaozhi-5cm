@@ -1,0 +1,2687 @@
+{
+ "model": "nihao_liangliang.tflite",
+ "wake_word": "你好亮亮",
+ "input": {
+  "shape": [
+   1,
+   120,
+   40,
+   1
+  ],
+  "dtype": "int8",
+  "scale": 0.10003063827753067,
+  "zero_point": -128,
+  "quantize": "q = clamp(round(f / scale) + zero_point, -128, 127)，f = frontend uint16 輸出 × 0.0390625"
+ },
+ "output": {
+  "shape": [
+   1,
+   1
+  ],
+  "dtype": "int8",
+  "scale": 0.00390625,
+  "zero_point": -128,
+  "meaning": "sigmoid 喚醒機率 p = (q - zero_point) × scale"
+ },
+ "window_frames": 120,
+ "features": {
+  "package": "pymicro-features==2.0.2",
+  "sample_rate": 16000,
+  "window_ms": 30,
+  "step_ms": 10,
+  "channels": 40,
+  "band_hz": [
+   125,
+   7500
+  ],
+  "noise_reduction": {
+   "smoothing_bits": 10,
+   "even": 0.025,
+   "odd": 0.06,
+   "min_signal_remaining": 0.05
+  },
+  "pcan": {
+   "strength": 0.95,
+   "offset": 80,
+   "gain_bits": 21
+  },
+  "log_scale_shift": 6,
+  "float_scale": 0.0390625,
+  "normalization": "none"
+ },
+ "detection": {
+  "infer_every_frames": 10,
+  "consecutive": 3,
+  "refractory_s": 2.0,
+  "threshold": 0.739216,
+  "threshold_int8": 62,
+  "threshold_u8": 189,
+  "threshold_u8_note": "裝置端 v = lroundf(p × 255)，v >= threshold_u8 計一次命中（xz_kws.cc、kws.rs）；等價 p >= (T - 0.5) / 255；threshold_int8 是同一門檻在 int8 輸出上的值",
+  "threshold_selection": "val 串流：一般語音誤喚醒 ≤ 0.5 次/時，易混淆詞每句觸發率 ≤ 5%，取最低門檻",
+  "threshold_u8_options_test_int8": {
+   "189": {
+    "fa_speech": {
+     "hours": 2.2293,
+     "events": 4,
+     "fa_per_hour": 1.7942
+    },
+    "fa_neg": {
+     "hours": 0.9816,
+     "events": 23,
+     "fa_per_hour": 23.4313
+    },
+    "recall_synth": {
+     "hours": 0.554,
+     "events": 2,
+     "fa_per_hour": 3.6099,
+     "recall": 0.7609
+    },
+    "recall_real": {
+     "hours": 0.0711,
+     "events": 1,
+     "fa_per_hour": 14.0685,
+     "recall": 0.9583
+    }
+   },
+   "204": {
+    "fa_speech": {
+     "hours": 2.2293,
+     "events": 4,
+     "fa_per_hour": 1.7942
+    },
+    "fa_neg": {
+     "hours": 0.9816,
+     "events": 21,
+     "fa_per_hour": 21.3938
+    },
+    "recall_synth": {
+     "hours": 0.554,
+     "events": 1,
+     "fa_per_hour": 1.805,
+     "recall": 0.7441
+    },
+    "recall_real": {
+     "hours": 0.0711,
+     "events": 1,
+     "fa_per_hour": 14.0685,
+     "recall": 0.9444
+    }
+   },
+   "240": {
+    "fa_speech": {
+     "hours": 2.2293,
+     "events": 2,
+     "fa_per_hour": 0.8971
+    },
+    "fa_neg": {
+     "hours": 0.9816,
+     "events": 9,
+     "fa_per_hour": 9.1688
+    },
+    "recall_synth": {
+     "hours": 0.554,
+     "events": 1,
+     "fa_per_hour": 1.805,
+     "recall": 0.6229
+    },
+    "recall_real": {
+     "hours": 0.0711,
+     "events": 1,
+     "fa_per_hour": 14.0685,
+     "recall": 0.9306
+    }
+   }
+  }
+ },
+ "model_info": {
+  "params": 6769,
+  "macs": 465528,
+  "mac_by_layer": [
+   [
+    "conv2d",
+    [
+     60,
+     20,
+     12
+    ],
+    129600
+   ],
+   [
+    "depthwise_conv2d",
+    [
+     30,
+     10,
+     12
+    ],
+    32400
+   ],
+   [
+    "conv2d_1",
+    [
+     30,
+     10,
+     24
+    ],
+    86400
+   ],
+   [
+    "depthwise_conv2d_1",
+    [
+     15,
+     5,
+     24
+    ],
+    16200
+   ],
+   [
+    "conv2d_2",
+    [
+     15,
+     5,
+     32
+    ],
+    57600
+   ],
+   [
+    "depthwise_conv2d_2",
+    [
+     15,
+     5,
+     32
+    ],
+    21600
+   ],
+   [
+    "conv2d_3",
+    [
+     15,
+     5,
+     32
+    ],
+    76800
+   ],
+   [
+    "depthwise_conv2d_3",
+    [
+     8,
+     3,
+     32
+    ],
+    6912
+   ],
+   [
+    "conv2d_4",
+    [
+     8,
+     3,
+     48
+    ],
+    36864
+   ],
+   [
+    "wake",
+    [
+     1
+    ],
+    1152
+   ]
+  ],
+  "tflite_bytes": 22648,
+  "arena_estimate": {
+   "activation_peak_bytes": 19200,
+   "per_channel_quant_bytes": 1992,
+   "ops": [
+    "CONV_2D",
+    "DEPTHWISE_CONV_2D",
+    "CONV_2D",
+    "DEPTHWISE_CONV_2D",
+    "CONV_2D",
+    "DEPTHWISE_CONV_2D",
+    "CONV_2D",
+    "DEPTHWISE_CONV_2D",
+    "CONV_2D",
+    "RESHAPE",
+    "FULLY_CONNECTED",
+    "LOGISTIC"
+   ]
+  }
+ },
+ "data": {
+  "clips": {
+   "train": {
+    "synth_pos": 244,
+    "synth_neg": 529,
+    "synth_speech": 372,
+    "real_pos": 50
+   },
+   "val": {
+    "synth_pos": 78,
+    "synth_neg": 156,
+    "synth_speech": 104
+   },
+   "test": {
+    "synth_pos": 99,
+    "synth_neg": 208,
+    "synth_speech": 144,
+    "real_pos": 12
+   }
+  },
+  "voices": {
+   "train": [
+    "edge:zh-CN-XiaoxiaoNeural",
+    "edge:zh-CN-YunxiNeural",
+    "edge:zh-CN-YunxiaNeural",
+    "edge:zh-TW-HsiaoChenNeural",
+    "edge:zh-TW-YunJheNeural",
+    "oai:alloy",
+    "oai:ballad",
+    "oai:cedar",
+    "oai:echo",
+    "oai:fable",
+    "oai:marin",
+    "oai:sage",
+    "oai:verse",
+    "real:dad"
+   ],
+   "val": [
+    "edge:zh-CN-XiaoyiNeural",
+    "edge:zh-CN-YunyangNeural",
+    "oai:ash",
+    "oai:shimmer"
+   ],
+   "test": [
+    "edge:zh-CN-YunjianNeural",
+    "edge:zh-TW-HsiaoYuNeural",
+    "oai:coral",
+    "oai:nova",
+    "oai:onyx",
+    "real:dad"
+   ]
+  },
+  "scan_info": {
+   "unknown_voice_files": 0,
+   "real_split_mode": "time",
+   "real_persons": {
+    "dad": 62
+   },
+   "real_noise": {
+    "robot-pos-1.wav": {
+     "gaps": 49,
+     "seconds": {
+      "train": 13.7,
+      "eval": 3.7
+     },
+     "gap_rms_dbfs": -55.2
+    },
+    "probe.wav": {
+     "seconds": {
+      "eval": 3.0
+     },
+     "rms_dbfs": -57.3
+    }
+   }
+  },
+  "windows": {
+   "train": 65820,
+   "val": 3036,
+   "test": 3892
+  },
+  "windows_positive": {
+   "train": 23174,
+   "val": 780,
+   "test": 1110
+  },
+  "rep_train": {
+   "pos": 24,
+   "posmid": 8,
+   "trunc": 5,
+   "neg": 10,
+   "speech": 16,
+   "bg": 5000
+  },
+  "rep_eval": {
+   "pos": 6,
+   "posmid": 2,
+   "posclean": 2,
+   "trunc": 2,
+   "neg": 4,
+   "negclean": 1,
+   "speech": 4,
+   "speechclean": 1,
+   "bg": 800
+  },
+  "streams": {
+   "val": {
+    "fa_speech": 14,
+    "fa_neg": 6,
+    "recall": 4
+   },
+   "test": {
+    "fa_speech": 20,
+    "fa_neg": 8,
+    "recall": 6
+   }
+  }
+ },
+ "train": {
+  "epochs_run": 20,
+  "best_val_loss": 0.1006813794374466,
+  "class_weight": {
+   "0": 1.0,
+   "1": 0.9201260209083557
+  }
+ },
+ "metrics": {
+  "float": {
+   "val_auc": 0.9920906073831606,
+   "test_auc": 0.9920868388158107,
+   "threshold": 0.762745,
+   "val_window": {
+    "pos_recall_tail": {
+     "n": 468,
+     "rate": 0.8589743589743589
+    },
+    "pos_recall_mid": {
+     "n": 156,
+     "rate": 0.8269230769230769
+    },
+    "pos_recall_clean": {
+     "n": 156,
+     "rate": 0.8589743589743589
+    },
+    "real_pos_recall": null,
+    "neg_fpr": {
+     "n": 624,
+     "rate": 0.028846153846153848
+    },
+    "neg_fpr_clean": {
+     "n": 156,
+     "rate": 0.01282051282051282
+    },
+    "speech_fpr": {
+     "n": 416,
+     "rate": 0.002403846153846154
+    },
+    "speech_fpr_clean": {
+     "n": 104,
+     "rate": 0.0
+    },
+    "trunc_fpr": {
+     "n": 156,
+     "rate": 0.00641025641025641
+    },
+    "bg_fpr": {
+     "n": 800,
+     "rate": 0.00375
+    },
+    "neg_fpr_by_text": {
+     "你好亮": 0.2,
+     "你好良良": 0.13333333333333333,
+     "你好亮晶晶": 0.06666666666666667,
+     "你好娘娘": 0.06666666666666667,
+     "你好涼": 0.03333333333333333,
+     "嘿亮亮": 0.03333333333333333,
+     "好亮亮": 0.03333333333333333,
+     "好漂亮": 0.03333333333333333,
+     "月亮好亮": 0.03333333333333333,
+     "李亮亮來了沒": 0.03333333333333333,
+     "亮亮": 0.0,
+     "亮亮你好": 0.0,
+     "你好": 0.0,
+     "你好啊": 0.0,
+     "你好嗎": 0.0,
+     "你好小亮": 0.0,
+     "你好小智": 0.0,
+     "你好明明": 0.0,
+     "你好朋友": 0.0,
+     "你好棒": 0.0,
+     "你好樂樂": 0.0,
+     "你好老又": 0.0,
+     "你很亮": 0.0,
+     "哈囉": 0.0,
+     "天亮了": 0.0,
+     "晚安": 0.0
+    }
+   },
+   "test_window": {
+    "pos_recall_tail": {
+     "n": 594,
+     "rate": 0.8080808080808081
+    },
+    "pos_recall_mid": {
+     "n": 198,
+     "rate": 0.8131313131313131
+    },
+    "pos_recall_clean": {
+     "n": 198,
+     "rate": 0.7575757575757576
+    },
+    "real_pos_recall": {
+     "n": 96,
+     "rate": 0.9479166666666666
+    },
+    "neg_fpr": {
+     "n": 832,
+     "rate": 0.016826923076923076
+    },
+    "neg_fpr_clean": {
+     "n": 208,
+     "rate": 0.009615384615384616
+    },
+    "speech_fpr": {
+     "n": 576,
+     "rate": 0.001736111111111111
+    },
+    "speech_fpr_clean": {
+     "n": 144,
+     "rate": 0.0
+    },
+    "trunc_fpr": {
+     "n": 222,
+     "rate": 0.0045045045045045045
+    },
+    "bg_fpr": {
+     "n": 800,
+     "rate": 0.0
+    },
+    "neg_fpr_by_text": {
+     "你好樂樂": 0.15,
+     "你好棒": 0.05,
+     "你好老又": 0.05,
+     "你好良良": 0.05,
+     "你好亮": 0.025,
+     "你好啊": 0.025,
+     "你好娘娘": 0.025,
+     "你好朋友": 0.025,
+     "亮亮": 0.0,
+     "亮亮你好": 0.0,
+     "你好": 0.0,
+     "你好亮晶晶": 0.0,
+     "你好嗎": 0.0,
+     "你好小亮": 0.0,
+     "你好小智": 0.0,
+     "你好明明": 0.0,
+     "你好涼": 0.0,
+     "你很亮": 0.0,
+     "哈囉": 0.0,
+     "嘿亮亮": 0.0,
+     "天亮了": 0.0,
+     "好亮亮": 0.0,
+     "好漂亮": 0.0,
+     "晚安": 0.0,
+     "月亮好亮": 0.0,
+     "李亮亮來了沒": 0.0
+    }
+   },
+   "val_stream": {
+    "fa_speech": {
+     "hours": 1.1444777777777775,
+     "events": 0,
+     "n_kw": 0,
+     "hit": 0,
+     "fa_utts": {},
+     "fa_per_hour": 0.0
+    },
+    "fa_neg": {
+     "hours": 0.5243805555555555,
+     "events": 21,
+     "n_kw": 0,
+     "hit": 0,
+     "fa_utts": {
+      "你好亮晶晶": 2,
+      "你好良良": 5,
+      "你好亮": 6,
+      "你好老又": 1,
+      "你好小亮": 1,
+      "好亮亮": 2,
+      "(背景)": 1,
+      "你好娘娘": 1,
+      "你好朋友": 1,
+      "月亮好亮": 1
+     },
+     "fa_per_hour": 40.04725151898801,
+     "n_utts": 936
+    },
+    "recall_synth": {
+     "hours": 0.282725,
+     "events": 0,
+     "n_kw": 312,
+     "hit": 255,
+     "fa_utts": {},
+     "fa_per_hour": 0.0,
+     "recall": 0.8173076923076923
+    }
+   },
+   "test_stream": {
+    "fa_speech": {
+     "hours": 2.229347222222222,
+     "events": 4,
+     "n_kw": 0,
+     "hit": 0,
+     "fa_utts": {},
+     "fa_per_hour": 1.7942471949312517
+    },
+    "fa_neg": {
+     "hours": 0.9815916666666668,
+     "events": 23,
+     "n_kw": 0,
+     "hit": 0,
+     "fa_utts": {
+      "你好老又": 4,
+      "你好明明": 1,
+      "你好樂樂": 6,
+      "你好小亮": 4,
+      "亮亮": 1,
+      "天亮了": 1,
+      "你好良良": 3,
+      "你好娘娘": 1,
+      "(背景)": 2
+     },
+     "fa_per_hour": 23.431331765584805,
+     "n_utts": 1664
+    },
+    "recall_synth": {
+     "hours": 0.5540305555555555,
+     "events": 2,
+     "n_kw": 594,
+     "hit": 454,
+     "fa_utts": {},
+     "fa_per_hour": 3.609909200756076,
+     "recall": 0.7643097643097643
+    },
+    "recall_real": {
+     "hours": 0.07108055555555556,
+     "events": 1,
+     "n_kw": 72,
+     "hit": 69,
+     "fa_utts": {},
+     "fa_per_hour": 14.068545077963186,
+     "recall": 0.9583333333333334
+    }
+   },
+   "test_stream_sweep": {
+    "0.045098": {
+     "fa_speech": {
+      "events": 190,
+      "fa_per_hour": 85.2267
+     },
+     "fa_neg": {
+      "events": 240,
+      "fa_per_hour": 244.5009
+     },
+     "recall_synth": {
+      "events": 20,
+      "fa_per_hour": 36.0991,
+      "recall": 0.9579
+     },
+     "recall_real": {
+      "events": 2,
+      "fa_per_hour": 28.1371,
+      "recall": 0.9861
+     }
+    },
+    "0.092157": {
+     "fa_speech": {
+      "events": 101,
+      "fa_per_hour": 45.3047
+     },
+     "fa_neg": {
+      "events": 173,
+      "fa_per_hour": 176.2444
+     },
+     "recall_synth": {
+      "events": 12,
+      "fa_per_hour": 21.6595,
+      "recall": 0.9613
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.139216": {
+     "fa_speech": {
+      "events": 65,
+      "fa_per_hour": 29.1565
+     },
+     "fa_neg": {
+      "events": 134,
+      "fa_per_hour": 136.513
+     },
+     "recall_synth": {
+      "events": 11,
+      "fa_per_hour": 19.8545,
+      "recall": 0.9512
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.186275": {
+     "fa_speech": {
+      "events": 51,
+      "fa_per_hour": 22.8767
+     },
+     "fa_neg": {
+      "events": 113,
+      "fa_per_hour": 115.1192
+     },
+     "recall_synth": {
+      "events": 8,
+      "fa_per_hour": 14.4396,
+      "recall": 0.9444
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.233333": {
+     "fa_speech": {
+      "events": 40,
+      "fa_per_hour": 17.9425
+     },
+     "fa_neg": {
+      "events": 98,
+      "fa_per_hour": 99.8378
+     },
+     "recall_synth": {
+      "events": 6,
+      "fa_per_hour": 10.8297,
+      "recall": 0.9343
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.280392": {
+     "fa_speech": {
+      "events": 31,
+      "fa_per_hour": 13.9054
+     },
+     "fa_neg": {
+      "events": 86,
+      "fa_per_hour": 87.6128
+     },
+     "recall_synth": {
+      "events": 4,
+      "fa_per_hour": 7.2198,
+      "recall": 0.9226
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.327451": {
+     "fa_speech": {
+      "events": 21,
+      "fa_per_hour": 9.4198
+     },
+     "fa_neg": {
+      "events": 71,
+      "fa_per_hour": 72.3315
+     },
+     "recall_synth": {
+      "events": 4,
+      "fa_per_hour": 7.2198,
+      "recall": 0.9141
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.37451": {
+     "fa_speech": {
+      "events": 20,
+      "fa_per_hour": 8.9712
+     },
+     "fa_neg": {
+      "events": 64,
+      "fa_per_hour": 65.2002
+     },
+     "recall_synth": {
+      "events": 4,
+      "fa_per_hour": 7.2198,
+      "recall": 0.8973
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.421569": {
+     "fa_speech": {
+      "events": 18,
+      "fa_per_hour": 8.0741
+     },
+     "fa_neg": {
+      "events": 55,
+      "fa_per_hour": 56.0314
+     },
+     "recall_synth": {
+      "events": 4,
+      "fa_per_hour": 7.2198,
+      "recall": 0.8822
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.468627": {
+     "fa_speech": {
+      "events": 11,
+      "fa_per_hour": 4.9342
+     },
+     "fa_neg": {
+      "events": 52,
+      "fa_per_hour": 52.9752
+     },
+     "recall_synth": {
+      "events": 4,
+      "fa_per_hour": 7.2198,
+      "recall": 0.8586
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.515686": {
+     "fa_speech": {
+      "events": 9,
+      "fa_per_hour": 4.0371
+     },
+     "fa_neg": {
+      "events": 41,
+      "fa_per_hour": 41.7689
+     },
+     "recall_synth": {
+      "events": 4,
+      "fa_per_hour": 7.2198,
+      "recall": 0.8451
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.562745": {
+     "fa_speech": {
+      "events": 9,
+      "fa_per_hour": 4.0371
+     },
+     "fa_neg": {
+      "events": 36,
+      "fa_per_hour": 36.6751
+     },
+     "recall_synth": {
+      "events": 3,
+      "fa_per_hour": 5.4149,
+      "recall": 0.8434
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.609804": {
+     "fa_speech": {
+      "events": 6,
+      "fa_per_hour": 2.6914
+     },
+     "fa_neg": {
+      "events": 34,
+      "fa_per_hour": 34.6376
+     },
+     "recall_synth": {
+      "events": 3,
+      "fa_per_hour": 5.4149,
+      "recall": 0.8215
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9722
+     }
+    },
+    "0.656863": {
+     "fa_speech": {
+      "events": 5,
+      "fa_per_hour": 2.2428
+     },
+     "fa_neg": {
+      "events": 31,
+      "fa_per_hour": 31.5814
+     },
+     "recall_synth": {
+      "events": 2,
+      "fa_per_hour": 3.6099,
+      "recall": 0.8047
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9583
+     }
+    },
+    "0.703922": {
+     "fa_speech": {
+      "events": 4,
+      "fa_per_hour": 1.7942
+     },
+     "fa_neg": {
+      "events": 28,
+      "fa_per_hour": 28.5251
+     },
+     "recall_synth": {
+      "events": 2,
+      "fa_per_hour": 3.6099,
+      "recall": 0.7828
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9583
+     }
+    },
+    "0.75098": {
+     "fa_speech": {
+      "events": 4,
+      "fa_per_hour": 1.7942
+     },
+     "fa_neg": {
+      "events": 23,
+      "fa_per_hour": 23.4313
+     },
+     "recall_synth": {
+      "events": 2,
+      "fa_per_hour": 3.6099,
+      "recall": 0.7694
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9583
+     }
+    },
+    "0.798039": {
+     "fa_speech": {
+      "events": 4,
+      "fa_per_hour": 1.7942
+     },
+     "fa_neg": {
+      "events": 21,
+      "fa_per_hour": 21.3938
+     },
+     "recall_synth": {
+      "events": 1,
+      "fa_per_hour": 1.805,
+      "recall": 0.7458
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9444
+     }
+    },
+    "0.845098": {
+     "fa_speech": {
+      "events": 4,
+      "fa_per_hour": 1.7942
+     },
+     "fa_neg": {
+      "events": 20,
+      "fa_per_hour": 20.3751
+     },
+     "recall_synth": {
+      "events": 1,
+      "fa_per_hour": 1.805,
+      "recall": 0.729
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9444
+     }
+    },
+    "0.892157": {
+     "fa_speech": {
+      "events": 4,
+      "fa_per_hour": 1.7942
+     },
+     "fa_neg": {
+      "events": 15,
+      "fa_per_hour": 15.2813
+     },
+     "recall_synth": {
+      "events": 1,
+      "fa_per_hour": 1.805,
+      "recall": 0.6818
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9444
+     }
+    },
+    "0.939216": {
+     "fa_speech": {
+      "events": 3,
+      "fa_per_hour": 1.3457
+     },
+     "fa_neg": {
+      "events": 9,
+      "fa_per_hour": 9.1688
+     },
+     "recall_synth": {
+      "events": 1,
+      "fa_per_hour": 1.805,
+      "recall": 0.6229
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9444
+     }
+    },
+    "0.986275": {
+     "fa_speech": {
+      "events": 1,
+      "fa_per_hour": 0.4486
+     },
+     "fa_neg": {
+      "events": 2,
+      "fa_per_hour": 2.0375
+     },
+     "recall_synth": {
+      "events": 0,
+      "fa_per_hour": 0.0,
+      "recall": 0.4747
+     },
+     "recall_real": {
+      "events": 0,
+      "fa_per_hour": 0.0,
+      "recall": 0.9167
+     }
+    }
+   },
+   "threshold_u8": 195,
+   "test_stream_at_u8_204": {
+    "fa_speech": {
+     "hours": 2.2293,
+     "events": 4,
+     "n_kw": 0,
+     "hit": 0,
+     "fa_utts": {},
+     "fa_per_hour": 1.7942
+    },
+    "fa_neg": {
+     "hours": 0.9816,
+     "events": 21,
+     "n_kw": 0,
+     "hit": 0,
+     "fa_utts": {
+      "你好老又": 4,
+      "你好明明": 1,
+      "你好樂樂": 5,
+      "你好小亮": 4,
+      "亮亮": 1,
+      "天亮了": 1,
+      "你好良良": 3,
+      "(背景)": 2
+     },
+     "fa_per_hour": 21.3938
+    },
+    "recall_synth": {
+     "hours": 0.554,
+     "events": 1,
+     "n_kw": 594,
+     "hit": 443,
+     "fa_utts": {},
+     "fa_per_hour": 1.805,
+     "recall": 0.7458
+    },
+    "recall_real": {
+     "hours": 0.0711,
+     "events": 1,
+     "n_kw": 72,
+     "hit": 68,
+     "fa_utts": {},
+     "fa_per_hour": 14.0685,
+     "recall": 0.9444
+    }
+   },
+   "test_window_at_u8_204": {
+    "pos_recall_tail": {
+     "n": 594,
+     "rate": 0.797979797979798
+    },
+    "pos_recall_mid": {
+     "n": 198,
+     "rate": 0.7878787878787878
+    },
+    "pos_recall_clean": {
+     "n": 198,
+     "rate": 0.7525252525252525
+    },
+    "real_pos_recall": {
+     "n": 96,
+     "rate": 0.9479166666666666
+    },
+    "neg_fpr": {
+     "n": 832,
+     "rate": 0.016826923076923076
+    },
+    "neg_fpr_clean": {
+     "n": 208,
+     "rate": 0.009615384615384616
+    },
+    "speech_fpr": {
+     "n": 576,
+     "rate": 0.001736111111111111
+    },
+    "speech_fpr_clean": {
+     "n": 144,
+     "rate": 0.0
+    },
+    "trunc_fpr": {
+     "n": 222,
+     "rate": 0.0045045045045045045
+    },
+    "bg_fpr": {
+     "n": 800,
+     "rate": 0.0
+    },
+    "neg_fpr_by_text": {
+     "你好樂樂": 0.15,
+     "你好棒": 0.05,
+     "你好老又": 0.05,
+     "你好良良": 0.05,
+     "你好亮": 0.025,
+     "你好啊": 0.025,
+     "你好娘娘": 0.025,
+     "你好朋友": 0.025,
+     "亮亮": 0.0,
+     "亮亮你好": 0.0,
+     "你好": 0.0,
+     "你好亮晶晶": 0.0,
+     "你好嗎": 0.0,
+     "你好小亮": 0.0,
+     "你好小智": 0.0,
+     "你好明明": 0.0,
+     "你好涼": 0.0,
+     "你很亮": 0.0,
+     "哈囉": 0.0,
+     "嘿亮亮": 0.0,
+     "天亮了": 0.0,
+     "好亮亮": 0.0,
+     "好漂亮": 0.0,
+     "晚安": 0.0,
+     "月亮好亮": 0.0,
+     "李亮亮來了沒": 0.0
+    }
+   }
+  },
+  "int8_at_float_threshold": {
+   "val_auc": 0.9905613520640116,
+   "test_auc": 0.991907759664769,
+   "threshold": 0.762745,
+   "val_window": {
+    "pos_recall_tail": {
+     "n": 468,
+     "rate": 0.8611111111111112
+    },
+    "pos_recall_mid": {
+     "n": 156,
+     "rate": 0.8205128205128205
+    },
+    "pos_recall_clean": {
+     "n": 156,
+     "rate": 0.8589743589743589
+    },
+    "real_pos_recall": null,
+    "neg_fpr": {
+     "n": 624,
+     "rate": 0.028846153846153848
+    },
+    "neg_fpr_clean": {
+     "n": 156,
+     "rate": 0.01282051282051282
+    },
+    "speech_fpr": {
+     "n": 416,
+     "rate": 0.002403846153846154
+    },
+    "speech_fpr_clean": {
+     "n": 104,
+     "rate": 0.0
+    },
+    "trunc_fpr": {
+     "n": 156,
+     "rate": 0.00641025641025641
+    },
+    "bg_fpr": {
+     "n": 800,
+     "rate": 0.00375
+    },
+    "neg_fpr_by_text": {
+     "你好亮": 0.2,
+     "你好良良": 0.13333333333333333,
+     "你好亮晶晶": 0.06666666666666667,
+     "你好娘娘": 0.06666666666666667,
+     "你好涼": 0.03333333333333333,
+     "嘿亮亮": 0.03333333333333333,
+     "好亮亮": 0.03333333333333333,
+     "好漂亮": 0.03333333333333333,
+     "月亮好亮": 0.03333333333333333,
+     "李亮亮來了沒": 0.03333333333333333,
+     "亮亮": 0.0,
+     "亮亮你好": 0.0,
+     "你好": 0.0,
+     "你好啊": 0.0,
+     "你好嗎": 0.0,
+     "你好小亮": 0.0,
+     "你好小智": 0.0,
+     "你好明明": 0.0,
+     "你好朋友": 0.0,
+     "你好棒": 0.0,
+     "你好樂樂": 0.0,
+     "你好老又": 0.0,
+     "你很亮": 0.0,
+     "哈囉": 0.0,
+     "天亮了": 0.0,
+     "晚安": 0.0
+    }
+   },
+   "test_window": {
+    "pos_recall_tail": {
+     "n": 594,
+     "rate": 0.8097643097643098
+    },
+    "pos_recall_mid": {
+     "n": 198,
+     "rate": 0.8131313131313131
+    },
+    "pos_recall_clean": {
+     "n": 198,
+     "rate": 0.7727272727272727
+    },
+    "real_pos_recall": {
+     "n": 96,
+     "rate": 0.9583333333333334
+    },
+    "neg_fpr": {
+     "n": 832,
+     "rate": 0.016826923076923076
+    },
+    "neg_fpr_clean": {
+     "n": 208,
+     "rate": 0.009615384615384616
+    },
+    "speech_fpr": {
+     "n": 576,
+     "rate": 0.001736111111111111
+    },
+    "speech_fpr_clean": {
+     "n": 144,
+     "rate": 0.0
+    },
+    "trunc_fpr": {
+     "n": 222,
+     "rate": 0.0045045045045045045
+    },
+    "bg_fpr": {
+     "n": 800,
+     "rate": 0.0
+    },
+    "neg_fpr_by_text": {
+     "你好樂樂": 0.15,
+     "你好棒": 0.05,
+     "你好老又": 0.05,
+     "你好良良": 0.05,
+     "你好亮": 0.025,
+     "你好啊": 0.025,
+     "你好娘娘": 0.025,
+     "你好朋友": 0.025,
+     "亮亮": 0.0,
+     "亮亮你好": 0.0,
+     "你好": 0.0,
+     "你好亮晶晶": 0.0,
+     "你好嗎": 0.0,
+     "你好小亮": 0.0,
+     "你好小智": 0.0,
+     "你好明明": 0.0,
+     "你好涼": 0.0,
+     "你很亮": 0.0,
+     "哈囉": 0.0,
+     "嘿亮亮": 0.0,
+     "天亮了": 0.0,
+     "好亮亮": 0.0,
+     "好漂亮": 0.0,
+     "晚安": 0.0,
+     "月亮好亮": 0.0,
+     "李亮亮來了沒": 0.0
+    }
+   },
+   "val_stream": {
+    "fa_speech": {
+     "hours": 1.1444777777777775,
+     "events": 0,
+     "n_kw": 0,
+     "hit": 0,
+     "fa_utts": {},
+     "fa_per_hour": 0.0
+    },
+    "fa_neg": {
+     "hours": 0.5243805555555555,
+     "events": 25,
+     "n_kw": 0,
+     "hit": 0,
+     "fa_utts": {
+      "你好亮晶晶": 2,
+      "你好良良": 5,
+      "(背景)": 2,
+      "你好亮": 6,
+      "你好老又": 1,
+      "你好涼": 1,
+      "亮亮你好": 1,
+      "你好小亮": 2,
+      "好亮亮": 2,
+      "你好娘娘": 1,
+      "你好朋友": 1,
+      "月亮好亮": 1
+     },
+     "fa_per_hour": 47.67529942736668,
+     "n_utts": 936
+    },
+    "recall_synth": {
+     "hours": 0.282725,
+     "events": 0,
+     "n_kw": 312,
+     "hit": 259,
+     "fa_utts": {},
+     "fa_per_hour": 0.0,
+     "recall": 0.8301282051282052
+    }
+   },
+   "test_stream": {
+    "fa_speech": {
+     "hours": 2.229347222222222,
+     "events": 4,
+     "n_kw": 0,
+     "hit": 0,
+     "fa_utts": {},
+     "fa_per_hour": 1.7942471949312517
+    },
+    "fa_neg": {
+     "hours": 0.9815916666666668,
+     "events": 23,
+     "n_kw": 0,
+     "hit": 0,
+     "fa_utts": {
+      "你好老又": 4,
+      "你好明明": 1,
+      "你好樂樂": 6,
+      "你好小亮": 4,
+      "亮亮": 1,
+      "天亮了": 1,
+      "你好良良": 3,
+      "你好娘娘": 1,
+      "(背景)": 2
+     },
+     "fa_per_hour": 23.431331765584805,
+     "n_utts": 1664
+    },
+    "recall_synth": {
+     "hours": 0.5540305555555555,
+     "events": 2,
+     "n_kw": 594,
+     "hit": 452,
+     "fa_utts": {},
+     "fa_per_hour": 3.609909200756076,
+     "recall": 0.7609427609427609
+    },
+    "recall_real": {
+     "hours": 0.07108055555555556,
+     "events": 1,
+     "n_kw": 72,
+     "hit": 69,
+     "fa_utts": {},
+     "fa_per_hour": 14.068545077963186,
+     "recall": 0.9583333333333334
+    }
+   },
+   "test_stream_sweep": {
+    "0.045098": {
+     "fa_speech": {
+      "events": 205,
+      "fa_per_hour": 91.9552
+     },
+     "fa_neg": {
+      "events": 244,
+      "fa_per_hour": 248.5759
+     },
+     "recall_synth": {
+      "events": 23,
+      "fa_per_hour": 41.514,
+      "recall": 0.9529
+     },
+     "recall_real": {
+      "events": 2,
+      "fa_per_hour": 28.1371,
+      "recall": 0.9861
+     }
+    },
+    "0.092157": {
+     "fa_speech": {
+      "events": 104,
+      "fa_per_hour": 46.6504
+     },
+     "fa_neg": {
+      "events": 169,
+      "fa_per_hour": 172.1694
+     },
+     "recall_synth": {
+      "events": 13,
+      "fa_per_hour": 23.4644,
+      "recall": 0.9596
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.139216": {
+     "fa_speech": {
+      "events": 64,
+      "fa_per_hour": 28.708
+     },
+     "fa_neg": {
+      "events": 131,
+      "fa_per_hour": 133.4567
+     },
+     "recall_synth": {
+      "events": 10,
+      "fa_per_hour": 18.0495,
+      "recall": 0.9478
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.186275": {
+     "fa_speech": {
+      "events": 52,
+      "fa_per_hour": 23.3252
+     },
+     "fa_neg": {
+      "events": 108,
+      "fa_per_hour": 110.0254
+     },
+     "recall_synth": {
+      "events": 9,
+      "fa_per_hour": 16.2446,
+      "recall": 0.9428
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.233333": {
+     "fa_speech": {
+      "events": 42,
+      "fa_per_hour": 18.8396
+     },
+     "fa_neg": {
+      "events": 98,
+      "fa_per_hour": 99.8378
+     },
+     "recall_synth": {
+      "events": 7,
+      "fa_per_hour": 12.6347,
+      "recall": 0.9343
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.280392": {
+     "fa_speech": {
+      "events": 35,
+      "fa_per_hour": 15.6997
+     },
+     "fa_neg": {
+      "events": 81,
+      "fa_per_hour": 82.519
+     },
+     "recall_synth": {
+      "events": 6,
+      "fa_per_hour": 10.8297,
+      "recall": 0.9226
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.327451": {
+     "fa_speech": {
+      "events": 25,
+      "fa_per_hour": 11.214
+     },
+     "fa_neg": {
+      "events": 73,
+      "fa_per_hour": 74.369
+     },
+     "recall_synth": {
+      "events": 4,
+      "fa_per_hour": 7.2198,
+      "recall": 0.9158
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.37451": {
+     "fa_speech": {
+      "events": 22,
+      "fa_per_hour": 9.8684
+     },
+     "fa_neg": {
+      "events": 66,
+      "fa_per_hour": 67.2377
+     },
+     "recall_synth": {
+      "events": 4,
+      "fa_per_hour": 7.2198,
+      "recall": 0.899
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.421569": {
+     "fa_speech": {
+      "events": 17,
+      "fa_per_hour": 7.6256
+     },
+     "fa_neg": {
+      "events": 55,
+      "fa_per_hour": 56.0314
+     },
+     "recall_synth": {
+      "events": 4,
+      "fa_per_hour": 7.2198,
+      "recall": 0.8737
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.468627": {
+     "fa_speech": {
+      "events": 13,
+      "fa_per_hour": 5.8313
+     },
+     "fa_neg": {
+      "events": 46,
+      "fa_per_hour": 46.8627
+     },
+     "recall_synth": {
+      "events": 4,
+      "fa_per_hour": 7.2198,
+      "recall": 0.8603
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.515686": {
+     "fa_speech": {
+      "events": 9,
+      "fa_per_hour": 4.0371
+     },
+     "fa_neg": {
+      "events": 38,
+      "fa_per_hour": 38.7126
+     },
+     "recall_synth": {
+      "events": 4,
+      "fa_per_hour": 7.2198,
+      "recall": 0.8485
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.562745": {
+     "fa_speech": {
+      "events": 9,
+      "fa_per_hour": 4.0371
+     },
+     "fa_neg": {
+      "events": 36,
+      "fa_per_hour": 36.6751
+     },
+     "recall_synth": {
+      "events": 4,
+      "fa_per_hour": 7.2198,
+      "recall": 0.8333
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9722
+     }
+    },
+    "0.609804": {
+     "fa_speech": {
+      "events": 9,
+      "fa_per_hour": 4.0371
+     },
+     "fa_neg": {
+      "events": 33,
+      "fa_per_hour": 33.6189
+     },
+     "recall_synth": {
+      "events": 2,
+      "fa_per_hour": 3.6099,
+      "recall": 0.8232
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9583
+     }
+    },
+    "0.656863": {
+     "fa_speech": {
+      "events": 5,
+      "fa_per_hour": 2.2428
+     },
+     "fa_neg": {
+      "events": 32,
+      "fa_per_hour": 32.6001
+     },
+     "recall_synth": {
+      "events": 2,
+      "fa_per_hour": 3.6099,
+      "recall": 0.8114
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9583
+     }
+    },
+    "0.703922": {
+     "fa_speech": {
+      "events": 4,
+      "fa_per_hour": 1.7942
+     },
+     "fa_neg": {
+      "events": 24,
+      "fa_per_hour": 24.4501
+     },
+     "recall_synth": {
+      "events": 2,
+      "fa_per_hour": 3.6099,
+      "recall": 0.7811
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9583
+     }
+    },
+    "0.75098": {
+     "fa_speech": {
+      "events": 4,
+      "fa_per_hour": 1.7942
+     },
+     "fa_neg": {
+      "events": 23,
+      "fa_per_hour": 23.4313
+     },
+     "recall_synth": {
+      "events": 2,
+      "fa_per_hour": 3.6099,
+      "recall": 0.7609
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9583
+     }
+    },
+    "0.798039": {
+     "fa_speech": {
+      "events": 4,
+      "fa_per_hour": 1.7942
+     },
+     "fa_neg": {
+      "events": 21,
+      "fa_per_hour": 21.3938
+     },
+     "recall_synth": {
+      "events": 1,
+      "fa_per_hour": 1.805,
+      "recall": 0.7441
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9444
+     }
+    },
+    "0.845098": {
+     "fa_speech": {
+      "events": 4,
+      "fa_per_hour": 1.7942
+     },
+     "fa_neg": {
+      "events": 19,
+      "fa_per_hour": 19.3563
+     },
+     "recall_synth": {
+      "events": 1,
+      "fa_per_hour": 1.805,
+      "recall": 0.7172
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9444
+     }
+    },
+    "0.892157": {
+     "fa_speech": {
+      "events": 4,
+      "fa_per_hour": 1.7942
+     },
+     "fa_neg": {
+      "events": 17,
+      "fa_per_hour": 17.3188
+     },
+     "recall_synth": {
+      "events": 1,
+      "fa_per_hour": 1.805,
+      "recall": 0.6785
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9444
+     }
+    },
+    "0.939216": {
+     "fa_speech": {
+      "events": 2,
+      "fa_per_hour": 0.8971
+     },
+     "fa_neg": {
+      "events": 9,
+      "fa_per_hour": 9.1688
+     },
+     "recall_synth": {
+      "events": 1,
+      "fa_per_hour": 1.805,
+      "recall": 0.6229
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9306
+     }
+    },
+    "0.986275": {
+     "fa_speech": {
+      "events": 1,
+      "fa_per_hour": 0.4486
+     },
+     "fa_neg": {
+      "events": 2,
+      "fa_per_hour": 2.0375
+     },
+     "recall_synth": {
+      "events": 0,
+      "fa_per_hour": 0.0,
+      "recall": 0.4714
+     },
+     "recall_real": {
+      "events": 0,
+      "fa_per_hour": 0.0,
+      "recall": 0.8889
+     }
+    }
+   },
+   "threshold_u8": 195,
+   "test_stream_at_u8_204": {
+    "fa_speech": {
+     "hours": 2.2293,
+     "events": 4,
+     "n_kw": 0,
+     "hit": 0,
+     "fa_utts": {},
+     "fa_per_hour": 1.7942
+    },
+    "fa_neg": {
+     "hours": 0.9816,
+     "events": 21,
+     "n_kw": 0,
+     "hit": 0,
+     "fa_utts": {
+      "你好老又": 3,
+      "你好明明": 1,
+      "你好樂樂": 5,
+      "你好小亮": 4,
+      "亮亮": 1,
+      "天亮了": 1,
+      "你好良良": 3,
+      "你好娘娘": 1,
+      "(背景)": 2
+     },
+     "fa_per_hour": 21.3938
+    },
+    "recall_synth": {
+     "hours": 0.554,
+     "events": 1,
+     "n_kw": 594,
+     "hit": 442,
+     "fa_utts": {},
+     "fa_per_hour": 1.805,
+     "recall": 0.7441
+    },
+    "recall_real": {
+     "hours": 0.0711,
+     "events": 1,
+     "n_kw": 72,
+     "hit": 68,
+     "fa_utts": {},
+     "fa_per_hour": 14.0685,
+     "recall": 0.9444
+    }
+   },
+   "test_window_at_u8_204": {
+    "pos_recall_tail": {
+     "n": 594,
+     "rate": 0.7929292929292929
+    },
+    "pos_recall_mid": {
+     "n": 198,
+     "rate": 0.7828282828282829
+    },
+    "pos_recall_clean": {
+     "n": 198,
+     "rate": 0.7474747474747475
+    },
+    "real_pos_recall": {
+     "n": 96,
+     "rate": 0.9479166666666666
+    },
+    "neg_fpr": {
+     "n": 832,
+     "rate": 0.015625
+    },
+    "neg_fpr_clean": {
+     "n": 208,
+     "rate": 0.009615384615384616
+    },
+    "speech_fpr": {
+     "n": 576,
+     "rate": 0.001736111111111111
+    },
+    "speech_fpr_clean": {
+     "n": 144,
+     "rate": 0.0
+    },
+    "trunc_fpr": {
+     "n": 222,
+     "rate": 0.0045045045045045045
+    },
+    "bg_fpr": {
+     "n": 800,
+     "rate": 0.0
+    },
+    "neg_fpr_by_text": {
+     "你好樂樂": 0.15,
+     "你好棒": 0.05,
+     "你好老又": 0.05,
+     "你好良良": 0.05,
+     "你好啊": 0.025,
+     "你好娘娘": 0.025,
+     "你好朋友": 0.025,
+     "亮亮": 0.0,
+     "亮亮你好": 0.0,
+     "你好": 0.0,
+     "你好亮": 0.0,
+     "你好亮晶晶": 0.0,
+     "你好嗎": 0.0,
+     "你好小亮": 0.0,
+     "你好小智": 0.0,
+     "你好明明": 0.0,
+     "你好涼": 0.0,
+     "你很亮": 0.0,
+     "哈囉": 0.0,
+     "嘿亮亮": 0.0,
+     "天亮了": 0.0,
+     "好亮亮": 0.0,
+     "好漂亮": 0.0,
+     "晚安": 0.0,
+     "月亮好亮": 0.0,
+     "李亮亮來了沒": 0.0
+    }
+   }
+  },
+  "int8_threshold_from_val": 0.739216,
+  "int8": {
+   "val_auc": 0.9905613520640116,
+   "test_auc": 0.991907759664769,
+   "threshold": 0.739216,
+   "val_window": {
+    "pos_recall_tail": {
+     "n": 468,
+     "rate": 0.8611111111111112
+    },
+    "pos_recall_mid": {
+     "n": 156,
+     "rate": 0.8205128205128205
+    },
+    "pos_recall_clean": {
+     "n": 156,
+     "rate": 0.8589743589743589
+    },
+    "real_pos_recall": null,
+    "neg_fpr": {
+     "n": 624,
+     "rate": 0.028846153846153848
+    },
+    "neg_fpr_clean": {
+     "n": 156,
+     "rate": 0.01282051282051282
+    },
+    "speech_fpr": {
+     "n": 416,
+     "rate": 0.002403846153846154
+    },
+    "speech_fpr_clean": {
+     "n": 104,
+     "rate": 0.0
+    },
+    "trunc_fpr": {
+     "n": 156,
+     "rate": 0.00641025641025641
+    },
+    "bg_fpr": {
+     "n": 800,
+     "rate": 0.00375
+    },
+    "neg_fpr_by_text": {
+     "你好亮": 0.2,
+     "你好良良": 0.13333333333333333,
+     "你好亮晶晶": 0.06666666666666667,
+     "你好娘娘": 0.06666666666666667,
+     "你好涼": 0.03333333333333333,
+     "嘿亮亮": 0.03333333333333333,
+     "好亮亮": 0.03333333333333333,
+     "好漂亮": 0.03333333333333333,
+     "月亮好亮": 0.03333333333333333,
+     "李亮亮來了沒": 0.03333333333333333,
+     "亮亮": 0.0,
+     "亮亮你好": 0.0,
+     "你好": 0.0,
+     "你好啊": 0.0,
+     "你好嗎": 0.0,
+     "你好小亮": 0.0,
+     "你好小智": 0.0,
+     "你好明明": 0.0,
+     "你好朋友": 0.0,
+     "你好棒": 0.0,
+     "你好樂樂": 0.0,
+     "你好老又": 0.0,
+     "你很亮": 0.0,
+     "哈囉": 0.0,
+     "天亮了": 0.0,
+     "晚安": 0.0
+    }
+   },
+   "test_window": {
+    "pos_recall_tail": {
+     "n": 594,
+     "rate": 0.8097643097643098
+    },
+    "pos_recall_mid": {
+     "n": 198,
+     "rate": 0.8131313131313131
+    },
+    "pos_recall_clean": {
+     "n": 198,
+     "rate": 0.7727272727272727
+    },
+    "real_pos_recall": {
+     "n": 96,
+     "rate": 0.9583333333333334
+    },
+    "neg_fpr": {
+     "n": 832,
+     "rate": 0.016826923076923076
+    },
+    "neg_fpr_clean": {
+     "n": 208,
+     "rate": 0.009615384615384616
+    },
+    "speech_fpr": {
+     "n": 576,
+     "rate": 0.001736111111111111
+    },
+    "speech_fpr_clean": {
+     "n": 144,
+     "rate": 0.0
+    },
+    "trunc_fpr": {
+     "n": 222,
+     "rate": 0.0045045045045045045
+    },
+    "bg_fpr": {
+     "n": 800,
+     "rate": 0.0
+    },
+    "neg_fpr_by_text": {
+     "你好樂樂": 0.15,
+     "你好棒": 0.05,
+     "你好老又": 0.05,
+     "你好良良": 0.05,
+     "你好亮": 0.025,
+     "你好啊": 0.025,
+     "你好娘娘": 0.025,
+     "你好朋友": 0.025,
+     "亮亮": 0.0,
+     "亮亮你好": 0.0,
+     "你好": 0.0,
+     "你好亮晶晶": 0.0,
+     "你好嗎": 0.0,
+     "你好小亮": 0.0,
+     "你好小智": 0.0,
+     "你好明明": 0.0,
+     "你好涼": 0.0,
+     "你很亮": 0.0,
+     "哈囉": 0.0,
+     "嘿亮亮": 0.0,
+     "天亮了": 0.0,
+     "好亮亮": 0.0,
+     "好漂亮": 0.0,
+     "晚安": 0.0,
+     "月亮好亮": 0.0,
+     "李亮亮來了沒": 0.0
+    }
+   },
+   "val_stream": {
+    "fa_speech": {
+     "hours": 1.1444777777777775,
+     "events": 0,
+     "n_kw": 0,
+     "hit": 0,
+     "fa_utts": {},
+     "fa_per_hour": 0.0
+    },
+    "fa_neg": {
+     "hours": 0.5243805555555555,
+     "events": 25,
+     "n_kw": 0,
+     "hit": 0,
+     "fa_utts": {
+      "你好亮晶晶": 2,
+      "你好良良": 5,
+      "(背景)": 2,
+      "你好亮": 6,
+      "你好老又": 1,
+      "你好涼": 1,
+      "亮亮你好": 1,
+      "你好小亮": 2,
+      "好亮亮": 2,
+      "你好娘娘": 1,
+      "你好朋友": 1,
+      "月亮好亮": 1
+     },
+     "fa_per_hour": 47.67529942736668,
+     "n_utts": 936
+    },
+    "recall_synth": {
+     "hours": 0.282725,
+     "events": 0,
+     "n_kw": 312,
+     "hit": 259,
+     "fa_utts": {},
+     "fa_per_hour": 0.0,
+     "recall": 0.8301282051282052
+    }
+   },
+   "test_stream": {
+    "fa_speech": {
+     "hours": 2.229347222222222,
+     "events": 4,
+     "n_kw": 0,
+     "hit": 0,
+     "fa_utts": {},
+     "fa_per_hour": 1.7942471949312517
+    },
+    "fa_neg": {
+     "hours": 0.9815916666666668,
+     "events": 23,
+     "n_kw": 0,
+     "hit": 0,
+     "fa_utts": {
+      "你好老又": 4,
+      "你好明明": 1,
+      "你好樂樂": 6,
+      "你好小亮": 4,
+      "亮亮": 1,
+      "天亮了": 1,
+      "你好良良": 3,
+      "你好娘娘": 1,
+      "(背景)": 2
+     },
+     "fa_per_hour": 23.431331765584805,
+     "n_utts": 1664
+    },
+    "recall_synth": {
+     "hours": 0.5540305555555555,
+     "events": 2,
+     "n_kw": 594,
+     "hit": 452,
+     "fa_utts": {},
+     "fa_per_hour": 3.609909200756076,
+     "recall": 0.7609427609427609
+    },
+    "recall_real": {
+     "hours": 0.07108055555555556,
+     "events": 1,
+     "n_kw": 72,
+     "hit": 69,
+     "fa_utts": {},
+     "fa_per_hour": 14.068545077963186,
+     "recall": 0.9583333333333334
+    }
+   },
+   "test_stream_sweep": {
+    "0.045098": {
+     "fa_speech": {
+      "events": 205,
+      "fa_per_hour": 91.9552
+     },
+     "fa_neg": {
+      "events": 244,
+      "fa_per_hour": 248.5759
+     },
+     "recall_synth": {
+      "events": 23,
+      "fa_per_hour": 41.514,
+      "recall": 0.9529
+     },
+     "recall_real": {
+      "events": 2,
+      "fa_per_hour": 28.1371,
+      "recall": 0.9861
+     }
+    },
+    "0.092157": {
+     "fa_speech": {
+      "events": 104,
+      "fa_per_hour": 46.6504
+     },
+     "fa_neg": {
+      "events": 169,
+      "fa_per_hour": 172.1694
+     },
+     "recall_synth": {
+      "events": 13,
+      "fa_per_hour": 23.4644,
+      "recall": 0.9596
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.139216": {
+     "fa_speech": {
+      "events": 64,
+      "fa_per_hour": 28.708
+     },
+     "fa_neg": {
+      "events": 131,
+      "fa_per_hour": 133.4567
+     },
+     "recall_synth": {
+      "events": 10,
+      "fa_per_hour": 18.0495,
+      "recall": 0.9478
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.186275": {
+     "fa_speech": {
+      "events": 52,
+      "fa_per_hour": 23.3252
+     },
+     "fa_neg": {
+      "events": 108,
+      "fa_per_hour": 110.0254
+     },
+     "recall_synth": {
+      "events": 9,
+      "fa_per_hour": 16.2446,
+      "recall": 0.9428
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.233333": {
+     "fa_speech": {
+      "events": 42,
+      "fa_per_hour": 18.8396
+     },
+     "fa_neg": {
+      "events": 98,
+      "fa_per_hour": 99.8378
+     },
+     "recall_synth": {
+      "events": 7,
+      "fa_per_hour": 12.6347,
+      "recall": 0.9343
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.280392": {
+     "fa_speech": {
+      "events": 35,
+      "fa_per_hour": 15.6997
+     },
+     "fa_neg": {
+      "events": 81,
+      "fa_per_hour": 82.519
+     },
+     "recall_synth": {
+      "events": 6,
+      "fa_per_hour": 10.8297,
+      "recall": 0.9226
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.327451": {
+     "fa_speech": {
+      "events": 25,
+      "fa_per_hour": 11.214
+     },
+     "fa_neg": {
+      "events": 73,
+      "fa_per_hour": 74.369
+     },
+     "recall_synth": {
+      "events": 4,
+      "fa_per_hour": 7.2198,
+      "recall": 0.9158
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.37451": {
+     "fa_speech": {
+      "events": 22,
+      "fa_per_hour": 9.8684
+     },
+     "fa_neg": {
+      "events": 66,
+      "fa_per_hour": 67.2377
+     },
+     "recall_synth": {
+      "events": 4,
+      "fa_per_hour": 7.2198,
+      "recall": 0.899
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.421569": {
+     "fa_speech": {
+      "events": 17,
+      "fa_per_hour": 7.6256
+     },
+     "fa_neg": {
+      "events": 55,
+      "fa_per_hour": 56.0314
+     },
+     "recall_synth": {
+      "events": 4,
+      "fa_per_hour": 7.2198,
+      "recall": 0.8737
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.468627": {
+     "fa_speech": {
+      "events": 13,
+      "fa_per_hour": 5.8313
+     },
+     "fa_neg": {
+      "events": 46,
+      "fa_per_hour": 46.8627
+     },
+     "recall_synth": {
+      "events": 4,
+      "fa_per_hour": 7.2198,
+      "recall": 0.8603
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.515686": {
+     "fa_speech": {
+      "events": 9,
+      "fa_per_hour": 4.0371
+     },
+     "fa_neg": {
+      "events": 38,
+      "fa_per_hour": 38.7126
+     },
+     "recall_synth": {
+      "events": 4,
+      "fa_per_hour": 7.2198,
+      "recall": 0.8485
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9861
+     }
+    },
+    "0.562745": {
+     "fa_speech": {
+      "events": 9,
+      "fa_per_hour": 4.0371
+     },
+     "fa_neg": {
+      "events": 36,
+      "fa_per_hour": 36.6751
+     },
+     "recall_synth": {
+      "events": 4,
+      "fa_per_hour": 7.2198,
+      "recall": 0.8333
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9722
+     }
+    },
+    "0.609804": {
+     "fa_speech": {
+      "events": 9,
+      "fa_per_hour": 4.0371
+     },
+     "fa_neg": {
+      "events": 33,
+      "fa_per_hour": 33.6189
+     },
+     "recall_synth": {
+      "events": 2,
+      "fa_per_hour": 3.6099,
+      "recall": 0.8232
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9583
+     }
+    },
+    "0.656863": {
+     "fa_speech": {
+      "events": 5,
+      "fa_per_hour": 2.2428
+     },
+     "fa_neg": {
+      "events": 32,
+      "fa_per_hour": 32.6001
+     },
+     "recall_synth": {
+      "events": 2,
+      "fa_per_hour": 3.6099,
+      "recall": 0.8114
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9583
+     }
+    },
+    "0.703922": {
+     "fa_speech": {
+      "events": 4,
+      "fa_per_hour": 1.7942
+     },
+     "fa_neg": {
+      "events": 24,
+      "fa_per_hour": 24.4501
+     },
+     "recall_synth": {
+      "events": 2,
+      "fa_per_hour": 3.6099,
+      "recall": 0.7811
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9583
+     }
+    },
+    "0.75098": {
+     "fa_speech": {
+      "events": 4,
+      "fa_per_hour": 1.7942
+     },
+     "fa_neg": {
+      "events": 23,
+      "fa_per_hour": 23.4313
+     },
+     "recall_synth": {
+      "events": 2,
+      "fa_per_hour": 3.6099,
+      "recall": 0.7609
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9583
+     }
+    },
+    "0.798039": {
+     "fa_speech": {
+      "events": 4,
+      "fa_per_hour": 1.7942
+     },
+     "fa_neg": {
+      "events": 21,
+      "fa_per_hour": 21.3938
+     },
+     "recall_synth": {
+      "events": 1,
+      "fa_per_hour": 1.805,
+      "recall": 0.7441
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9444
+     }
+    },
+    "0.845098": {
+     "fa_speech": {
+      "events": 4,
+      "fa_per_hour": 1.7942
+     },
+     "fa_neg": {
+      "events": 19,
+      "fa_per_hour": 19.3563
+     },
+     "recall_synth": {
+      "events": 1,
+      "fa_per_hour": 1.805,
+      "recall": 0.7172
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9444
+     }
+    },
+    "0.892157": {
+     "fa_speech": {
+      "events": 4,
+      "fa_per_hour": 1.7942
+     },
+     "fa_neg": {
+      "events": 17,
+      "fa_per_hour": 17.3188
+     },
+     "recall_synth": {
+      "events": 1,
+      "fa_per_hour": 1.805,
+      "recall": 0.6785
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9444
+     }
+    },
+    "0.939216": {
+     "fa_speech": {
+      "events": 2,
+      "fa_per_hour": 0.8971
+     },
+     "fa_neg": {
+      "events": 9,
+      "fa_per_hour": 9.1688
+     },
+     "recall_synth": {
+      "events": 1,
+      "fa_per_hour": 1.805,
+      "recall": 0.6229
+     },
+     "recall_real": {
+      "events": 1,
+      "fa_per_hour": 14.0685,
+      "recall": 0.9306
+     }
+    },
+    "0.986275": {
+     "fa_speech": {
+      "events": 1,
+      "fa_per_hour": 0.4486
+     },
+     "fa_neg": {
+      "events": 2,
+      "fa_per_hour": 2.0375
+     },
+     "recall_synth": {
+      "events": 0,
+      "fa_per_hour": 0.0,
+      "recall": 0.4714
+     },
+     "recall_real": {
+      "events": 0,
+      "fa_per_hour": 0.0,
+      "recall": 0.8889
+     }
+    }
+   },
+   "threshold_u8": 189,
+   "test_stream_at_u8_204": {
+    "fa_speech": {
+     "hours": 2.2293,
+     "events": 4,
+     "n_kw": 0,
+     "hit": 0,
+     "fa_utts": {},
+     "fa_per_hour": 1.7942
+    },
+    "fa_neg": {
+     "hours": 0.9816,
+     "events": 21,
+     "n_kw": 0,
+     "hit": 0,
+     "fa_utts": {
+      "你好老又": 3,
+      "你好明明": 1,
+      "你好樂樂": 5,
+      "你好小亮": 4,
+      "亮亮": 1,
+      "天亮了": 1,
+      "你好良良": 3,
+      "你好娘娘": 1,
+      "(背景)": 2
+     },
+     "fa_per_hour": 21.3938
+    },
+    "recall_synth": {
+     "hours": 0.554,
+     "events": 1,
+     "n_kw": 594,
+     "hit": 442,
+     "fa_utts": {},
+     "fa_per_hour": 1.805,
+     "recall": 0.7441
+    },
+    "recall_real": {
+     "hours": 0.0711,
+     "events": 1,
+     "n_kw": 72,
+     "hit": 68,
+     "fa_utts": {},
+     "fa_per_hour": 14.0685,
+     "recall": 0.9444
+    }
+   },
+   "test_window_at_u8_204": {
+    "pos_recall_tail": {
+     "n": 594,
+     "rate": 0.7929292929292929
+    },
+    "pos_recall_mid": {
+     "n": 198,
+     "rate": 0.7828282828282829
+    },
+    "pos_recall_clean": {
+     "n": 198,
+     "rate": 0.7474747474747475
+    },
+    "real_pos_recall": {
+     "n": 96,
+     "rate": 0.9479166666666666
+    },
+    "neg_fpr": {
+     "n": 832,
+     "rate": 0.015625
+    },
+    "neg_fpr_clean": {
+     "n": 208,
+     "rate": 0.009615384615384616
+    },
+    "speech_fpr": {
+     "n": 576,
+     "rate": 0.001736111111111111
+    },
+    "speech_fpr_clean": {
+     "n": 144,
+     "rate": 0.0
+    },
+    "trunc_fpr": {
+     "n": 222,
+     "rate": 0.0045045045045045045
+    },
+    "bg_fpr": {
+     "n": 800,
+     "rate": 0.0
+    },
+    "neg_fpr_by_text": {
+     "你好樂樂": 0.15,
+     "你好棒": 0.05,
+     "你好老又": 0.05,
+     "你好良良": 0.05,
+     "你好啊": 0.025,
+     "你好娘娘": 0.025,
+     "你好朋友": 0.025,
+     "亮亮": 0.0,
+     "亮亮你好": 0.0,
+     "你好": 0.0,
+     "你好亮": 0.0,
+     "你好亮晶晶": 0.0,
+     "你好嗎": 0.0,
+     "你好小亮": 0.0,
+     "你好小智": 0.0,
+     "你好明明": 0.0,
+     "你好涼": 0.0,
+     "你很亮": 0.0,
+     "哈囉": 0.0,
+     "嘿亮亮": 0.0,
+     "天亮了": 0.0,
+     "好亮亮": 0.0,
+     "好漂亮": 0.0,
+     "晚安": 0.0,
+     "月亮好亮": 0.0,
+     "李亮亮來了沒": 0.0
+    }
+   }
+  }
+ },
+ "versions": {
+  "tensorflow": "2.21.0",
+  "keras": "3.15.1",
+  "numpy": "2.5.5"
+ },
+ "quick": false
+}

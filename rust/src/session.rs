@@ -124,7 +124,10 @@ pub fn run(shared: &Arc<Shared>, screen: &mut Option<Display>) -> Result<EndReas
     *shared.session.lock().unwrap() = None;
     shared.speaking.store(false, Relaxed);
     audio::enable_pa(false);
+    // 先釋放所有送出端與連線（WebSocket、TLS、28 KB 重組緩衝），再記錄 heap
+    drop(sender);
     drop(rt);
+    std::thread::sleep(Duration::from_millis(300));
     info!("對話結束：{reason:?}");
     log_heap("對話結束");
     Ok(reason)
