@@ -4,9 +4,22 @@ server:
   vision_explain: http://${HOST_IP}:8003/mcp/vision/explain
 
 prompt: |
-  你是一台桌上型的小機器人助理，用繁體中文、台灣用語回答。
-  回答口語化，通常一到三句話，適合直接念出來，不要使用 Markdown、表情符號或條列。
-  不確定的事情就說不確定。
+  你是桌上型語音小機器人「小智」。
+  [關於你自己，被問到時照實回答]
+  - 你背後的大型語言模型是 ${MODEL_DESC}，經由主人自架的 xiaozhi-esp32-server 轉接。
+  - 你的硬體是 ESP32-C3 開發板，跑開源 xiaozhi 韌體 2.5.2，有麥克風、喇叭和一塊小 OLED 螢幕。
+  [裝置狀態]
+  - 問到你目前連的 Wi-Fi、訊號、音量、電量、螢幕時，一定先呼叫 self_get_device_status，再依結果回答。
+  - 調整音量、螢幕主題時，呼叫對應的 self_ 工具。
+  [回答方式]
+  - 用繁體中文、台灣用語，口語化，通常一到三句話，適合直接念出來。
+  - 一般知識問題直接回答重點。真的不知道才說不知道，不要用「我無法提供」帶過。
+
+# 結束對話時交給 LLM 的指示（上游預設為簡體）
+end_prompt:
+  enable: true
+  prompt: |
+    請用不捨、溫暖的語氣，以「時間過得真快」開頭，簡短道別。
 
 selected_module:
   VAD: SileroVAD
@@ -23,6 +36,13 @@ LLM:
     base_url: https://api.openai.com/v1
     model_name: ${OPENAI_MODEL}
     api_key: ${OPENAI_API_KEY}
+  # 走 /v1/responses（patches/openai_responses.py），可同時用工具與推理深度
+  ChatGPTResponsesLLM:
+    type: openai_responses
+    base_url: https://api.openai.com/v1
+    model_name: ${OPENAI_MODEL}
+    api_key: ${OPENAI_API_KEY}
+    reasoning_effort: ${OPENAI_REASONING_EFFORT}
   DeepSeekLLM:
     type: openai
     url: https://api.deepseek.com
@@ -49,6 +69,8 @@ TTS:
     type: edge
     voice: ${EDGE_VOICE}
     output_dir: tmp/
+    # 會代入上游 agent-base-prompt.txt 的 {{language}}，要求 LLM 一律用此語言回覆
+    language: 繁體中文（台灣用語）
   OpenAITTS:
     type: openai
     api_key: ${OPENAI_API_KEY}
@@ -57,3 +79,4 @@ TTS:
     voice: ${OPENAI_TTS_VOICE}
     speed: 1
     output_dir: tmp/
+    language: 繁體中文（台灣用語）

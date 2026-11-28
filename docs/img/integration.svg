@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="560" viewBox="0 0 1240 560" font-family="'Noto Sans CJK TC','PingFang TC','Microsoft JhengHei',sans-serif">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#444"/></marker><marker id="o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#E8710A"/></marker></defs>
+<rect width="1240" height="560" fill="#fff"/>
+<rect x="8" y="14" width="1224" height="250" rx="12" fill="none" stroke="#E0E0E0"/>
+<text x="22" y="36" font-size="15" font-weight="bold" fill="#4A6FA5">韌體：編譯、燒錄、配網</text>
+<rect x="24" y="74" width="150" height="74" rx="9" fill="#F4F4F4" stroke="#999" stroke-width="1.6"/>
+<text x="99.0" y="98" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">上游韌體</text>
+<text x="99.0" y="118" text-anchor="middle" font-size="12" fill="#555">78/xiaozhi-esp32</text>
+<text x="99.0" y="136" text-anchor="middle" font-size="12" fill="#555">v2.5.2</text>
+<rect x="204" y="44" width="240" height="196" rx="9" fill="#FFFFFF" stroke="#4A6FA5" stroke-width="1.6"/>
+<text x="324.0" y="68" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">firmware/build.sh</text>
+<text x="324.0" y="88" text-anchor="middle" font-size="12" fill="#555">複製上游到 build/fw-src</text>
+<text x="324.0" y="106" text-anchor="middle" font-size="12" fill="#555">4 MB 分割表（同出廠）</text>
+<text x="324.0" y="124" text-anchor="middle" font-size="12" fill="#555">OTA URL 指向筆電 bridge</text>
+<text x="324.0" y="142" text-anchor="middle" font-size="12" fill="#555">介面語言 zh-TW</text>
+<text x="324.0" y="160" text-anchor="middle" font-size="12" fill="#555">套 patches/0001 相框與圖示</text>
+<text x="324.0" y="178" text-anchor="middle" font-size="12" fill="#555">產生 OLED 圖片 C 陣列</text>
+<rect x="474" y="74" width="170" height="74" rx="9" fill="#EEF3FB" stroke="#4A6FA5" stroke-width="1.6"/>
+<text x="559.0" y="98" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">ESP-IDF v6.1 容器</text>
+<text x="559.0" y="118" text-anchor="middle" font-size="12" fill="#555">merged-binary.bin</text>
+<rect x="674" y="74" width="170" height="74" rx="9" fill="#EEF3FB" stroke="#4A6FA5" stroke-width="1.6"/>
+<text x="759.0" y="98" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">firmware/flash.sh</text>
+<text x="759.0" y="118" text-anchor="middle" font-size="12" fill="#555">esptool 容器，經 USB</text>
+<rect x="874" y="74" width="130" height="74" rx="9" fill="#FFF4E8" stroke="#E8710A" stroke-width="1.6"/>
+<text x="939.0" y="98" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">ESP32-C3</text>
+<text x="939.0" y="118" text-anchor="middle" font-size="12" fill="#555">寫進 flash</text>
+<rect x="1034" y="74" width="190" height="74" rx="9" fill="#FFFFFF" stroke="#4A6FA5" stroke-width="1.6"/>
+<text x="1129.0" y="98" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">provision-wifi.sh</text>
+<text x="1129.0" y="118" text-anchor="middle" font-size="12" fill="#555">暫連 Xiaozhi-XXXX 熱點</text>
+<text x="1129.0" y="136" text-anchor="middle" font-size="12" fill="#555">送 Wi-Fi 帳密</text>
+<rect x="24" y="172" width="150" height="60" rx="9" fill="#FFF0F0" stroke="#C0504D" stroke-width="1.6" stroke-dasharray="5 4"/>
+<text x="99.0" y="196" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">assets/private/</text>
+<text x="99.0" y="216" text-anchor="middle" font-size="12" fill="#555">全家福（不進版控）</text>
+<polyline points="174,111 202,111" fill="none" stroke="#444" stroke-width="1.5" marker-end="url(#a)"/>
+<polyline points="174,202 202,202" fill="none" stroke="#444" stroke-width="1.5" marker-end="url(#a)"/>
+<polyline points="444,111 472,111" fill="none" stroke="#444" stroke-width="1.5" marker-end="url(#a)"/>
+<polyline points="644,111 672,111" fill="none" stroke="#444" stroke-width="1.5" marker-end="url(#a)"/>
+<polyline points="844,111 872,111" fill="none" stroke="#E8710A" stroke-width="2.2" marker-end="url(#o)"/>
+<polyline points="1034,111 1006,111" fill="none" stroke="#444" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="1110" y="170" text-anchor="middle" font-size="12" fill="#C0504D">燒錄會清掉 NVS，要重新配網</text>
+<rect x="8" y="282" width="1224" height="264" rx="12" fill="none" stroke="#E0E0E0"/>
+<text x="22" y="304" font-size="15" font-weight="bold" fill="#4A6FA5">Bridge：設定、啟動</text>
+<rect x="24" y="330" width="170" height="62" rx="9" fill="#FFF0F0" stroke="#C0504D" stroke-width="1.6"/>
+<text x="109.0" y="354" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">server/.env</text>
+<text x="109.0" y="374" text-anchor="middle" font-size="12" fill="#555">API key、模型、Wi-Fi</text>
+<rect x="24" y="420" width="170" height="62" rx="9" fill="#FFFFFF" stroke="#4A6FA5" stroke-width="1.6"/>
+<text x="109.0" y="444" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">config.template.yaml</text>
+<text x="109.0" y="464" text-anchor="middle" font-size="12" fill="#555">prompt、模組選擇</text>
+<rect x="234" y="375" width="170" height="62" rx="9" fill="#EEF3FB" stroke="#4A6FA5" stroke-width="1.6"/>
+<text x="319.0" y="399" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">render-config.sh</text>
+<text x="319.0" y="419" text-anchor="middle" font-size="12" fill="#555">envsubst 代入</text>
+<rect x="444" y="330" width="200" height="62" rx="9" fill="#FFF0F0" stroke="#C0504D" stroke-width="1.6"/>
+<text x="544.0" y="354" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">data/.config.yaml</text>
+<text x="544.0" y="374" text-anchor="middle" font-size="12" fill="#555">權限 600，不進版控</text>
+<rect x="444" y="420" width="200" height="80" rx="9" fill="#FFFFFF" stroke="#4A6FA5" stroke-width="1.6"/>
+<text x="544.0" y="444" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">server/patches/</text>
+<text x="544.0" y="464" text-anchor="middle" font-size="12" fill="#555">openai_responses.py</text>
+<text x="544.0" y="482" text-anchor="middle" font-size="12" fill="#555">helloHandle.py</text>
+<rect x="694" y="360" width="220" height="100" rx="9" fill="#EEF3FB" stroke="#4A6FA5" stroke-width="1.6"/>
+<text x="804.0" y="384" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">docker compose up</text>
+<text x="804.0" y="404" text-anchor="middle" font-size="12" fill="#555">官方映像 server_0.9.8</text>
+<text x="804.0" y="422" text-anchor="middle" font-size="12" fill="#555">掛載 .config.yaml 與 patches</text>
+<text x="804.0" y="440" text-anchor="middle" font-size="12" fill="#555">（唯讀）</text>
+<rect x="964" y="360" width="220" height="100" rx="9" fill="#EEF3FB" stroke="#4A6FA5" stroke-width="1.6"/>
+<text x="1074.0" y="384" text-anchor="middle" font-size="14" font-weight="bold" fill="#222">xz5cm-server</text>
+<text x="1074.0" y="404" text-anchor="middle" font-size="12" fill="#555">:8003 OTA 介面</text>
+<text x="1074.0" y="422" text-anchor="middle" font-size="12" fill="#555">:8000 WebSocket</text>
+<text x="1074.0" y="440" text-anchor="middle" font-size="12" fill="#555">連 OpenAI、Edge TTS</text>
+<polyline points="194,361 214,361 214,400 232,400" fill="none" stroke="#444" stroke-width="1.5" marker-end="url(#a)"/>
+<polyline points="194,451 214,451 214,412 232,412" fill="none" stroke="#444" stroke-width="1.5" marker-end="url(#a)"/>
+<polyline points="404,406 424,406 424,361 442,361" fill="none" stroke="#444" stroke-width="1.5" marker-end="url(#a)"/>
+<polyline points="644,361 670,361 670,392 692,392" fill="none" stroke="#444" stroke-width="1.5" marker-end="url(#a)"/>
+<polyline points="644,460 670,460 670,428 692,428" fill="none" stroke="#444" stroke-width="1.5" marker-end="url(#a)"/>
+<polyline points="914,410 962,410" fill="none" stroke="#E8710A" stroke-width="2.2" marker-end="url(#o)"/>
+<polyline points="900,148 900,250 1074,250 1074,358" fill="none" stroke="#E8710A" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#o)"/>
+<text x="780" y="214" text-anchor="middle" font-size="12" fill="#333">開機打 OTA URL，拿到 WebSocket 位址</text>
+</svg>

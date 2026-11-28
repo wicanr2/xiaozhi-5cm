@@ -34,12 +34,38 @@ app[:] = [x for x in app if not x.startswith("CONFIG_OTA_URL=")]
 app.append(f'CONFIG_OTA_URL="{url}"')
 # 本機這顆 ESP32-C3 是內建 4 MB flash，上游 xmini-c3-v3 預設 16 MB。
 # 出廠韌體用的就是上游 partitions/v2/4m.csv（見 docs/01-device-recon.md）。
-for opt in ("CONFIG_ESPTOOLPY_FLASHSIZE_", "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="):
+for opt in ("CONFIG_ESPTOOLPY_FLASHSIZE_", "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=", "CONFIG_LANGUAGE_"):
     app[:] = [x for x in app if not x.startswith(opt)]
 app += ["CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y",
-        'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions/v2/4m.csv"']
+        'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions/v2/4m.csv"',
+        # 螢幕介面與提示音改繁體中文（上游 main/assets/locales/zh-TW）
+        "CONFIG_LANGUAGE_ZH_CN=n", "CONFIG_LANGUAGE_ZH_TW=y"]
 json.dump(cfg, open(path, "w", encoding="utf-8"), indent=4, ensure_ascii=False)
 PY
+
+# 套用本 repo 的韌體修改（firmware/patches/*.patch）
+for pf in "$ROOT"/firmware/patches/*.patch; do
+  git -C "$WORK" apply --verbose "$pf"
+done
+
+# 產生 OLED 圖片：太陽圖示（repo 內）與全家福（assets/private/，不進版控，沒有就略過）
+IMG_TOOL=xz5cm-imgtool:1
+docker image inspect "$IMG_TOOL" >/dev/null 2>&1 || docker build -q -t "$IMG_TOOL" "$ROOT/tools/imgtool" >/dev/null
+BOARD_SRC="$WORK/main/boards/$BOARD_DIR"
+img() {
+  timeout 120 docker run --rm --network none --user "$(id -u):$(id -g)" \
+    --memory 512m --cpus 1 --pids-limit 64 --log-opt max-size=10m --log-opt max-file=3 \
+    -v "$ROOT/assets":/a:ro -v "$ROOT/tools/scripts":/s:ro -v "$BOARD_SRC":/out \
+    "$IMG_TOOL" python -I /s/make_oled_image.py "$@"
+}
+img /a/oled/sun-icon.png xz5cm_sun_icon 32 32 /out/xz5cm_sun_icon.c /tmp/p.png \
+  --mode threshold --threshold 128 --invert --contrast 1.0
+if [[ -f "$ROOT/assets/private/family.png" ]]; then
+  img /a/private/family.png xz5cm_family_photo 64 64 /out/xz5cm_family_photo.c /tmp/p.png \
+    --channel B --mode threshold --threshold 110 --contrast 1.2
+else
+  echo "沒有 assets/private/family.png，待命相框停用"
+fi
 
 timeout 3600 docker run --rm \
   --user "$(id -u):$(id -g)" -e HOME=/work/.home \

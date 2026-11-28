@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1260" height="640" viewBox="0 0 1260 640" font-family="'Noto Sans CJK TC','PingFang TC','Microsoft JhengHei',sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#555"/>
+    </marker>
+    <marker id="arrO" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#E8710A"/>
+    </marker>
+  </defs>
+  <rect width="1260" height="640" fill="#FFFFFF"/>
+
+  <!-- 裝置 -->
+  <rect x="30" y="130" width="250" height="340" rx="14" fill="#FFF4E8" stroke="#E8710A" stroke-width="2"/>
+  <text x="155" y="162" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">ESP32-C3 小智</text>
+  <text x="155" y="184" text-anchor="middle" font-size="12" fill="#666">xmini-c3-v3 板，4 MB flash</text>
+  <g font-size="13" fill="#333" text-anchor="middle">
+    <rect x="50" y="200" width="210" height="44" rx="8" fill="#FFFFFF" stroke="#E8B98A"/>
+    <text x="155" y="227">麥克風、喇叭（ES8311）</text>
+    <rect x="50" y="254" width="210" height="44" rx="8" fill="#FFFFFF" stroke="#E8B98A"/>
+    <text x="155" y="281">OLED 螢幕（SSD1306）</text>
+    <rect x="50" y="308" width="210" height="44" rx="8" fill="#FFFFFF" stroke="#E8B98A"/>
+    <text x="155" y="335">喚醒詞偵測（在裝置上跑）</text>
+    <rect x="50" y="362" width="210" height="58" rx="8" fill="#FFFFFF" stroke="#E8B98A"/>
+    <text x="155" y="386">xiaozhi 韌體 2.5.2 繁中版</text>
+    <text x="155" y="406" font-size="11" fill="#777">OTA URL 編譯時指向 bridge</text>
+  </g>
+  <text x="155" y="450" text-anchor="middle" font-size="12" fill="#666">供電：USB、充電頭或電池</text>
+
+  <g transform="translate(60,0)">
+  <!-- bridge -->
+  <rect x="380" y="60" width="470" height="470" rx="14" fill="#EEF3FB" stroke="#4A6FA5" stroke-width="2"/>
+  <text x="615" y="92" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">筆電 Docker：xz5cm-server</text>
+  <text x="615" y="114" text-anchor="middle" font-size="12" fill="#666">xiaozhi-esp32-server v0.9.8 官方映像</text>
+
+  <g text-anchor="middle" fill="#333">
+    <rect x="400" y="140" width="180" height="60" rx="8" fill="#FFFFFF" stroke="#8AA4C8"/>
+    <text x="490" y="166" font-size="14" font-weight="bold">OTA 介面</text>
+    <text x="490" y="186" font-size="12" fill="#666">HTTP :8003，回傳 ws 位址</text>
+
+    <rect x="400" y="230" width="180" height="150" rx="8" fill="#FFFFFF" stroke="#8AA4C8"/>
+    <text x="490" y="262" font-size="14" font-weight="bold">WebSocket</text>
+    <text x="490" y="282" font-size="12" fill="#666">:8000/xiaozhi/v1/</text>
+    <text x="490" y="318" font-size="12">上行：麥克風音訊</text>
+    <text x="490" y="338" font-size="12">下行：語音與字幕</text>
+    <text x="490" y="358" font-size="12">雙向：MCP 工具訊息</text>
+
+    <rect x="630" y="140" width="200" height="44" rx="8" fill="#FFFFFF" stroke="#8AA4C8"/>
+    <text x="730" y="167" font-size="13">VAD 判斷講完（SileroVAD）</text>
+    <rect x="630" y="200" width="200" height="44" rx="8" fill="#FFFFFF" stroke="#8AA4C8"/>
+    <text x="730" y="227" font-size="13">ASR 語音轉文字</text>
+    <rect x="630" y="260" width="200" height="56" rx="8" fill="#FFFFFF" stroke="#E8710A" stroke-width="2"/>
+    <text x="730" y="284" font-size="13" font-weight="bold">LLM 對話</text>
+    <text x="730" y="304" font-size="11" fill="#666">ChatGPTResponsesLLM</text>
+    <rect x="630" y="332" width="200" height="44" rx="8" fill="#FFFFFF" stroke="#8AA4C8"/>
+    <text x="730" y="359" font-size="13">TTS 文字轉語音</text>
+  </g>
+  <g stroke="#555" stroke-width="1.6" fill="none">
+    <polyline points="580,250 605,250 605,162 628,162" marker-end="url(#arr)"/>
+    <line x1="730" y1="184" x2="730" y2="198" marker-end="url(#arr)"/>
+    <line x1="730" y1="244" x2="730" y2="258" marker-end="url(#arr)"/>
+    <line x1="730" y1="316" x2="730" y2="330" marker-end="url(#arr)"/>
+    <line x1="630" y1="354" x2="582" y2="354" marker-end="url(#arr)"/>
+  </g>
+
+  <g text-anchor="middle" fill="#333">
+    <rect x="400" y="400" width="430" height="48" rx="8" fill="#FFFFFF" stroke="#8AA4C8" stroke-dasharray="5 4"/>
+    <text x="615" y="420" font-size="13">LLM 可用的工具</text>
+    <text x="615" y="438" font-size="11" fill="#666">裝置 MCP（self_get_device_status 等）、bridge 外掛、direct_answer</text>
+    <rect x="400" y="462" width="205" height="52" rx="8" fill="#FFFFFF" stroke="#8AA4C8"/>
+    <text x="502" y="484" font-size="12">data/.config.yaml</text>
+    <text x="502" y="502" font-size="11" fill="#666">由 .env 與範本產生</text>
+    <rect x="625" y="462" width="205" height="52" rx="8" fill="#FFFFFF" stroke="#8AA4C8"/>
+    <text x="727" y="484" font-size="12">patches/ 掛載檔</text>
+    <text x="727" y="502" font-size="11" fill="#666">Responses provider、繁中喚醒句</text>
+  </g>
+
+  <!-- 雲端 -->
+  <rect x="930" y="60" width="250" height="470" rx="14" fill="#F4F4F4" stroke="#888" stroke-width="2"/>
+  <text x="1055" y="92" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">雲端服務</text>
+  <text x="1055" y="114" text-anchor="middle" font-size="12" fill="#666">API key 只存在 bridge</text>
+  <g text-anchor="middle" fill="#333">
+    <rect x="950" y="192" width="210" height="60" rx="8" fill="#FFFFFF" stroke="#AAA"/>
+    <text x="1055" y="217" font-size="13" font-weight="bold">OpenAI 語音轉文字</text>
+    <text x="1055" y="237" font-size="11" fill="#666">gpt-4o-mini-transcribe</text>
+    <rect x="950" y="258" width="210" height="60" rx="8" fill="#FFFFFF" stroke="#E8710A" stroke-width="2"/>
+    <text x="1055" y="283" font-size="13" font-weight="bold">OpenAI Responses API</text>
+    <text x="1055" y="303" font-size="11" fill="#666">gpt-6.2-sol，effort high</text>
+    <rect x="950" y="324" width="210" height="60" rx="8" fill="#FFFFFF" stroke="#AAA"/>
+    <text x="1055" y="349" font-size="13" font-weight="bold">Microsoft Edge TTS</text>
+    <text x="1055" y="369" font-size="11" fill="#666">zh-TW-HsiaoChenNeural</text>
+    <rect x="950" y="410" width="210" height="60" rx="8" fill="#FFFFFF" stroke="#AAA" stroke-dasharray="5 4"/>
+    <text x="1055" y="435" font-size="13">DeepSeek（選用）</text>
+    <text x="1055" y="455" font-size="11" fill="#666">LLM=DeepSeekLLM，未驗證</text>
+  </g>
+  <g stroke="#555" stroke-width="1.6" fill="none">
+    <line x1="832" y1="222" x2="948" y2="222" marker-start="url(#arr)" marker-end="url(#arr)"/>
+    <line x1="832" y1="288" x2="948" y2="288" marker-start="url(#arr)" marker-end="url(#arr)"/>
+    <line x1="832" y1="354" x2="948" y2="354" marker-start="url(#arr)" marker-end="url(#arr)"/>
+    <polyline points="832,300 912,300 912,440 948,440" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+  </g>
+  <text x="890" y="214" text-anchor="middle" font-size="11" fill="#777">wav</text>
+  <text x="890" y="280" text-anchor="middle" font-size="11" fill="#777">對話+工具</text>
+  <text x="890" y="346" text-anchor="middle" font-size="11" fill="#777">逐句</text>
+
+  </g>
+  <!-- 裝置 -> bridge 連線 -->
+  <line x1="280" y1="170" x2="458" y2="170" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <text x="370" y="150" text-anchor="middle" font-size="12" fill="#333">① 開機查詢</text>
+  <text x="370" y="164" text-anchor="middle" font-size="11" fill="#777">HTTP GET</text>
+  <line x1="282" y1="305" x2="458" y2="305" stroke="#E8710A" stroke-width="3" marker-start="url(#arrO)" marker-end="url(#arrO)"/>
+  <text x="370" y="285" text-anchor="middle" font-size="12" fill="#333">② 語音雙向串流</text>
+  <text x="370" y="299" text-anchor="middle" font-size="11" fill="#777">Opus 16 kHz</text>
+  <text x="370" y="340" text-anchor="middle" font-size="11" fill="#777">都經過家裡的</text>
+  <text x="370" y="355" text-anchor="middle" font-size="11" fill="#777">Wi-Fi 區網</text>
+
+  <!-- 開發用 USB -->
+  <line x1="155" y1="470" x2="155" y2="558" stroke="#999" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+  <rect x="30" y="560" width="1200" height="56" rx="10" fill="#FAFAFA" stroke="#BBB" stroke-dasharray="6 4"/>
+  <text x="50" y="584" font-size="13" fill="#444">開發時才需要的 USB 連線：USB-Serial/JTAG（Linux 上是 /dev/ttyACM0），用來燒錄韌體、讀序列埠 log。</text>
+  <text x="50" y="604" font-size="13" fill="#444">對話全程走 Wi-Fi，拔掉 USB 改用充電頭或電池供電仍可運作；筆電上的 bridge 要保持開著。</text>
+</svg>

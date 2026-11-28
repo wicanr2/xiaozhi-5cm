@@ -1,0 +1,125 @@
+diff -ruN a/main/display/oled_display.cc b/main/display/oled_display.cc
+--- a/main/display/oled_display.cc	2026-11-28 22:00:51.871919667 +0800
++++ b/main/display/oled_display.cc	2026-11-28 22:00:51.901954417 +0800
+@@ -12,6 +12,14 @@
+ #include <esp_lvgl_port.h>
+ #include <material_symbols.h>
+ #include <noto_emoji.h>
++#include <cstring>
++
++// [xiaozhi-5cm] 由 firmware/build.sh 產生到板子目錄的圖片（LV_COLOR_FORMAT_I1）。
++// 宣告成 weak：沒有產生時位址為 nullptr，畫面退回上游預設。
++extern "C" {
++extern const lv_image_dsc_t xz5cm_sun_icon __attribute__((weak));
++extern const lv_image_dsc_t xz5cm_family_photo __attribute__((weak));
++}
+ 
+ #define TAG "OledDisplay"
+ 
+@@ -268,6 +276,14 @@
+     lv_obj_center(emotion_label_);
+     lv_obj_set_style_pad_top(emotion_label_, 8, 0);
+ 
++    if (&xz5cm_sun_icon != nullptr) {
++        emotion_image_ = lv_image_create(content_left_);
++        lv_image_set_src(emotion_image_, &xz5cm_sun_icon);
++        lv_obj_center(emotion_image_);
++        lv_obj_set_style_pad_top(emotion_image_, 8, 0);
++        lv_obj_add_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN);
++    }
++
+     content_right_ = lv_obj_create(content_);
+     lv_obj_set_size(content_right_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+     lv_obj_set_style_pad_all(content_right_, 0, 0);
+@@ -291,6 +307,32 @@
+     lv_obj_set_style_anim_duration(chat_message_label_, lv_anim_speed_clamped(60, 300, 60000),
+                                    LV_PART_MAIN);
+ 
++    if (&xz5cm_family_photo != nullptr) {
++        photo_frame_ = lv_obj_create(screen);
++        lv_obj_set_size(photo_frame_, LV_HOR_RES, LV_VER_RES);
++        lv_obj_align(photo_frame_, LV_ALIGN_TOP_LEFT, 0, 0);
++        lv_obj_set_style_radius(photo_frame_, 0, 0);
++        lv_obj_set_style_border_width(photo_frame_, 0, 0);
++        lv_obj_set_style_pad_all(photo_frame_, 0, 0);
++        lv_obj_set_style_bg_color(photo_frame_, lv_color_white(), 0);
++        lv_obj_set_style_bg_opa(photo_frame_, LV_OPA_COVER, 0);
++        lv_obj_set_scrollbar_mode(photo_frame_, LV_SCROLLBAR_MODE_OFF);
++        lv_obj_set_style_layout(photo_frame_, LV_LAYOUT_NONE, 0);
++
++        lv_obj_t* photo = lv_image_create(photo_frame_);
++        lv_image_set_src(photo, &xz5cm_family_photo);
++        lv_obj_align(photo, LV_ALIGN_LEFT_MID, 0, 0);
++
++        lv_obj_t* hint = lv_label_create(photo_frame_);
++        lv_obj_set_width(hint, LV_HOR_RES - 66);
++        lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
++        lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
++        lv_label_set_text(hint, "說\n你好小智\n叫我");
++        lv_obj_align(hint, LV_ALIGN_RIGHT_MID, 0, 0);
++
++        lv_obj_add_flag(photo_frame_, LV_OBJ_FLAG_HIDDEN);
++    }
++
+     low_battery_popup_ = lv_obj_create(screen);
+     lv_obj_set_scrollbar_mode(low_battery_popup_, LV_SCROLLBAR_MODE_OFF);
+     lv_obj_set_size(low_battery_popup_, LV_HOR_RES * 0.9, text_font->line_height * 2);
+@@ -404,6 +446,16 @@
+     if (emotion_label_ == nullptr) {
+         return;
+     }
++    if (emotion_image_ != nullptr) {
++        bool use_icon = std::strcmp(emotion, "neutral") == 0 || std::strcmp(emotion, "robot_2") == 0;
++        if (use_icon) {
++            lv_obj_add_flag(emotion_label_, LV_OBJ_FLAG_HIDDEN);
++            lv_obj_remove_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN);
++            return;
++        }
++        lv_obj_add_flag(emotion_image_, LV_OBJ_FLAG_HIDDEN);
++        lv_obj_remove_flag(emotion_label_, LV_OBJ_FLAG_HIDDEN);
++    }
+     if (utf8 != nullptr) {
+         lv_obj_set_style_text_font(emotion_label_, emotion_font, 0);
+         lv_label_set_text(emotion_label_, utf8);
+@@ -413,6 +465,20 @@
+     }
+ }
+ 
++// [xiaozhi-5cm] 待命時顯示全家福相框，其他狀態收起
++void OledDisplay::SetStatus(const char* status) {
++    LvglDisplay::SetStatus(status);
++    if (photo_frame_ == nullptr || status == nullptr) {
++        return;
++    }
++    DisplayLockGuard lock(this);
++    if (std::strcmp(status, Lang::Strings::STANDBY) == 0) {
++        lv_obj_remove_flag(photo_frame_, LV_OBJ_FLAG_HIDDEN);
++    } else {
++        lv_obj_add_flag(photo_frame_, LV_OBJ_FLAG_HIDDEN);
++    }
++}
++
+ void OledDisplay::SetTheme(Theme* theme) {
+     DisplayLockGuard lock(this);
+ 
+diff -ruN a/main/display/oled_display.h b/main/display/oled_display.h
+--- a/main/display/oled_display.h	2026-11-28 22:00:51.871802561 +0800
++++ b/main/display/oled_display.h	2026-11-28 22:00:51.900917076 +0800
+@@ -20,6 +20,9 @@
+     lv_obj_t* side_bar_ = nullptr;
+     lv_obj_t* emotion_label_ = nullptr;
+     lv_obj_t* chat_message_label_ = nullptr;
++    // [xiaozhi-5cm] 自訂圖示與待命相框
++    lv_obj_t* emotion_image_ = nullptr;
++    lv_obj_t* photo_frame_ = nullptr;
+ 
+     virtual bool Lock(int timeout_ms = 0) override;
+     virtual void Unlock() override;
+@@ -35,6 +38,7 @@
+     virtual void SetupUI() override;
+     virtual void SetChatMessage(const char* role, const char* content) override;
+     virtual void SetEmotion(const char* emotion) override;
++    virtual void SetStatus(const char* status) override;  // [xiaozhi-5cm]
+     virtual void SetTheme(Theme* theme) override;
+     virtual bool IsMonochrome() const override { return true; }
+     void SetPowerSaveMode(bool on) override;

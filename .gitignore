@@ -14,3 +14,4 @@ build-fw.log
 server/.env
 server/data/*
 !server/data/.gitkeep
+assets/private/
