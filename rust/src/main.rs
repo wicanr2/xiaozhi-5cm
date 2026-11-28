@@ -65,6 +65,8 @@ pub struct Shared {
     pub ssid: String,
     /// 對話中的送出端；待機時是 None，麥克風就不上傳
     pub session: Mutex<Option<RtSender>>,
+    /// 待機中（喚醒詞可用）。對話連線前清掉，讓喚醒詞先釋放記憶體；連線完全關閉後才設回
+    pub standby: AtomicBool,
 }
 
 /// 開機後毫秒（32 位元，約 49 天回繞；只用來比較短時間差）
@@ -143,6 +145,7 @@ fn run() -> Result<()> {
         volume: AtomicI32::new(70),
         ssid,
         session: Mutex::new(None),
+        standby: AtomicBool::new(true),
     });
     let (trigger_tx, trigger_rx) = channel::<Trigger>();
     let recorder = record::Recorder::spawn()?;
@@ -200,7 +203,7 @@ fn spawn_mic(shared: Arc<Shared>, trigger: Sender<Trigger>, recorder: record::Re
         let mut pcm = vec![0i16; audio::FRAME_SAMPLES];
         let mut pcm16 = Vec::with_capacity(audio::FRAME_SAMPLES * 2 / 3 + 4);
         let mut ulaw = Vec::with_capacity(audio::FRAME_SAMPLES / 3);
-        let mut was_in_session = false;
+        let mut kws_active = true;
         loop {
             if let Err(e) = audio::read(&mut pcm) {
                 warn!("{e}");
@@ -210,23 +213,31 @@ fn spawn_mic(shared: Arc<Shared>, trigger: Sender<Trigger>, recorder: record::Re
             let session = shared.session.lock().unwrap().clone();
             let in_session = session.is_some();
 
+            // 對話連線前釋放喚醒詞的 arena（TLS 握手最吃記憶體），連線完全關閉後再配置回來
+            let standby = shared.standby.load(Relaxed);
+            if !standby && kws_active {
+                if let Some(k) = kws.as_mut() {
+                    k.suspend();
+                }
+                kws_active = false;
+            } else if standby && !kws_active {
+                if let Some(k) = kws.as_mut() {
+                    k.resume();
+                }
+                kws_active = true;
+                log_heap("回到待機");
+            }
             // 待機：喚醒詞偵測；錄音連線時串流 16 kHz
-            if !in_session || recorder.active() {
+            if kws_active || recorder.active() {
                 to16.process(&pcm, &mut pcm16);
                 recorder.send(&pcm16);
-                if !in_session {
-                    if was_in_session {
-                        if let Some(k) = kws.as_mut() {
-                            k.reset();
-                        }
-                    }
+                if kws_active && !in_session {
                     if let Some(p) = kws.as_mut().and_then(|k| k.feed(&pcm16)) {
                         info!("喚醒詞「你好亮亮」（機率 {p}）");
                         let _ = trigger.send(Trigger::WakeWord);
                     }
                 }
             }
-            was_in_session = in_session;
 
             // 對話聆聽中：上傳 8 kHz μ-law
             let Some(sender) = session else { continue };

@@ -43,20 +43,22 @@ pub enum Event {
     Error { code: String, message: String },
 }
 
+// 注意：serde 只有在欄位型別「直接」是 Cow<str> 時才借用輸入緩衝（不複製）；
+// 寫成 Option<Cow<str>> 會一律複製成新字串。缺欄位時 default 為空字串。
 #[derive(Deserialize)]
 struct RawEvent<'a> {
     #[serde(rename = "type", borrow)]
     kind: Cow<'a, str>,
     #[serde(borrow, default)]
-    delta: Option<Cow<'a, str>>,
+    delta: Cow<'a, str>,
     #[serde(borrow, default)]
-    transcript: Option<Cow<'a, str>>,
+    transcript: Cow<'a, str>,
     #[serde(borrow, default)]
-    name: Option<Cow<'a, str>>,
+    name: Cow<'a, str>,
     #[serde(borrow, default)]
-    call_id: Option<Cow<'a, str>>,
+    call_id: Cow<'a, str>,
     #[serde(borrow, default)]
-    arguments: Option<Cow<'a, str>>,
+    arguments: Cow<'a, str>,
     #[serde(borrow, default)]
     response: Option<RawResponse<'a>>,
     #[serde(borrow, default)]
@@ -66,26 +68,26 @@ struct RawEvent<'a> {
 #[derive(Deserialize)]
 struct RawResponse<'a> {
     #[serde(borrow, default)]
-    status: Option<Cow<'a, str>>,
+    status: Cow<'a, str>,
 }
 
 #[derive(Deserialize)]
 struct RawError<'a> {
     #[serde(borrow, default)]
-    code: Option<Cow<'a, str>>,
+    code: Cow<'a, str>,
     #[serde(borrow, default)]
-    message: Option<Cow<'a, str>>,
+    message: Cow<'a, str>,
 }
 
-fn s(v: Option<Cow<'_, str>>) -> String {
-    v.map(|c| c.into_owned()).unwrap_or_default()
+fn s(v: Cow<'_, str>) -> String {
+    v.into_owned()
 }
 
 fn to_event(raw: RawEvent<'_>) -> Option<Event> {
     Some(match raw.kind.as_ref() {
         "response.output_audio_transcript.delta" => Event::TranscriptDelta(s(raw.delta)),
         "response.created" => Event::ResponseCreated,
-        "response.done" => Event::ResponseDone { status: s(raw.response.and_then(|r| r.status)) },
+        "response.done" => Event::ResponseDone { status: raw.response.map(|r| s(r.status)).unwrap_or_default() },
         "response.function_call_arguments.done" => Event::FunctionCall {
             name: s(raw.name),
             call_id: s(raw.call_id),
@@ -103,12 +105,97 @@ fn to_event(raw: RawEvent<'_>) -> Option<Event> {
     })
 }
 
-/// 語音緩衝格數，每格 60 ms（PCM 24 kHz 為 2,880 bytes），共約 0.96 秒
-const AUDIO_SLOTS: usize = 16;
+/// 語音緩衝格數，每格 60 ms（PCM 24 kHz 為 2,880 bytes），共約 0.36 秒；
+/// 滿了就靠 TCP 流量控制，格數多只會多吃記憶體
+const AUDIO_SLOTS: usize = 6;
 /// base64 一次解 3,840 字元 = 2,880 bytes = 60 ms 的 24 kHz 16-bit PCM
 const B64_BLOCK: usize = 3840;
-/// 重組緩衝：PCM 24 kHz 單則訊息實測最大約 25.8 KB，一開機就配置、重複使用
-const ASSEMBLE_CAP: usize = 28 * 1024;
+/// 非語音訊息的重組緩衝初始容量（session.updated、response.done 等，通常數 KB）；
+/// 語音訊息不經過這裡，邊收邊解碼
+const ASSEMBLE_CAP: usize = 8 * 1024;
+/// 偶爾有大訊息把緩衝撐大後，超過這個容量就縮回去
+const ASSEMBLE_KEEP: usize = 16 * 1024;
+const AUDIO_TYPE: &[u8] = br#""type":"response.output_audio.delta""#;
+const DELTA_KEY: &[u8] = br#""delta":""#;
+/// 在訊息開頭這麼多 bytes 內找語音標記
+const SNIFF_LEN: usize = 4096;
+
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+/// 語音訊息的串流解碼：從 "delta":" 之後開始收 base64，每滿 3,840 字元（60 ms）解碼送出，
+/// 遇到結尾的引號就停。整則訊息（PCM 一則可達 25 KB）不必先放進記憶體。
+struct AudioStream {
+    b64: Vec<u8>,
+    ended: bool,
+}
+
+impl AudioStream {
+    fn new() -> Self {
+        Self { b64: Vec::with_capacity(B64_BLOCK), ended: false }
+    }
+
+    fn feed(&mut self, data: &[u8], audio_tx: &SyncSender<AudioChunk>) {
+        if self.ended {
+            return;
+        }
+        for &c in data {
+            match c {
+                b'"' => {
+                    self.flush(audio_tx);
+                    self.ended = true;
+                    return;
+                }
+                // JSON 可能把 / 寫成 \/
+                b'\\' => {}
+                _ => {
+                    self.b64.push(c);
+                    if self.b64.len() == B64_BLOCK {
+                        self.flush(audio_tx);
+                    }
+                }
+            }
+        }
+    }
+
+    fn finish(&mut self, audio_tx: &SyncSender<AudioChunk>) {
+        if !self.ended {
+            self.flush(audio_tx);
+        }
+        self.ended = false;
+    }
+
+    fn flush(&mut self, audio_tx: &SyncSender<AudioChunk>) {
+        if self.b64.is_empty() {
+            return;
+        }
+        let mut bytes = [0u8; B64_BLOCK / 4 * 3];
+        match B64.decode_slice(&self.b64, &mut bytes) {
+            // 語音緩衝滿時 send 會等待，形成流量控制
+            Ok(n) => {
+                let _ = audio_tx.send(to_chunk(&bytes[..n]));
+            }
+            Err(e) => error!("語音 base64 解碼失敗：{e}"),
+        }
+        self.b64.clear();
+    }
+}
+
+fn to_chunk(bytes: &[u8]) -> AudioChunk {
+    if crate::config::OUTPUT_PCM24 {
+        AudioChunk::Pcm24(bytes.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect())
+    } else {
+        AudioChunk::Ulaw(bytes.to_vec())
+    }
+}
+
+/// WebSocket 回呼的收訊狀態
+struct RxState {
+    assembling: Vec<u8>,
+    audio: AudioStream,
+    in_audio: bool,
+}
 
 /// 播放執行緒收到的語音
 pub enum AudioChunk {
@@ -165,17 +252,17 @@ impl Realtime {
         let headers = format!("Authorization: Bearer {api_key}\r\n");
         let config = EspWebSocketClientConfig {
             headers: Some(&headers),
-            // 單則訊息最大約 4.5 KB；超過緩衝會分段送來，由下方重組
-            buffer_size: 4096,
+            // 超過緩衝的訊息會分段送來，由下方重組；收送緩衝各配置一份，越小越省記憶體
+            buffer_size: 2048,
             task_stack: 8192,
             crt_bundle_attach: Some(sys::esp_crt_bundle_attach),
             network_timeout_ms: Duration::from_secs(10),
             ..Default::default()
         };
 
-        let mut assembling: Vec<u8> = Vec::with_capacity(ASSEMBLE_CAP);
+        let mut rx_state = RxState { assembling: Vec::with_capacity(ASSEMBLE_CAP), audio: AudioStream::new(), in_audio: false };
         let client = EspWebSocketClient::new(&url, &config, Duration::from_secs(15), move |ev| {
-            handle_ws_event(ev, &mut assembling, &tx, &audio_tx);
+            handle_ws_event(ev, &mut rx_state, &tx, &audio_tx);
         })
         .map_err(|e| anyhow!("WebSocket 建立失敗：{e:?}"))?;
         Ok(Self {
@@ -188,7 +275,7 @@ impl Realtime {
 
 fn handle_ws_event(
     ev: &Result<esp_idf_svc::ws::client::WebSocketEvent<'_>, esp_idf_svc::io::EspIOError>,
-    assembling: &mut Vec<u8>,
+    st: &mut RxState,
     tx: &Sender<Event>,
     audio_tx: &SyncSender<AudioChunk>,
 ) {
@@ -208,30 +295,50 @@ fn handle_ws_event(
             let _ = tx.send(Event::Disconnected);
         }
         WebSocketEventType::Text(msg) => {
+            let data = msg.data();
             if msg.is_first() {
-                assembling.clear();
+                st.assembling.clear();
+                st.in_audio = false;
             }
-            assembling.extend_from_slice(msg.data());
+            if st.in_audio {
+                st.audio.feed(data, audio_tx);
+                if msg.is_last() {
+                    st.audio.finish(audio_tx);
+                    st.in_audio = false;
+                }
+                return;
+            }
+            st.assembling.extend_from_slice(data);
+            // 語音訊息：一看到 type 與 "delta":" 就改成串流解碼。第一段有時很短（不到 200 bytes），
+            // 標記還沒到，所以前 4 KB 內每收一段都再找一次
+            if st.assembling.len() <= SNIFF_LEN && find(&st.assembling, AUDIO_TYPE).is_some() {
+                if let Some(p) = find(&st.assembling, DELTA_KEY) {
+                    let buf = std::mem::take(&mut st.assembling);
+                    st.in_audio = true;
+                    st.audio.feed(&buf[p + DELTA_KEY.len()..], audio_tx);
+                    st.assembling = buf;
+                    st.assembling.clear();
+                    if msg.is_last() {
+                        st.audio.finish(audio_tx);
+                        st.in_audio = false;
+                    }
+                    return;
+                }
+            }
             if !msg.is_last() {
                 return;
             }
-            match serde_json::from_slice::<RawEvent>(assembling) {
+            if st.assembling.len() > ASSEMBLE_CAP {
+                let head = &st.assembling[..st.assembling.len().min(60)];
+                info!("大訊息 {} bytes：{}", st.assembling.len(), String::from_utf8_lossy(head));
+            }
+            match serde_json::from_slice::<RawEvent>(&st.assembling) {
+                // 備援：type 或 delta 不在第一段時，整則解析（delta 借用緩衝，不複製）
                 Ok(raw) if raw.kind == "response.output_audio.delta" => {
-                    if let Some(delta) = raw.delta {
-                        // 分塊解碼，不一次配置整段（PCM 一個 delta 約 19 KB）；
-                        // 語音緩衝滿時 send 會等待，形成流量控制
-                        for part in delta.as_bytes().chunks(B64_BLOCK) {
-                            let mut bytes = vec![0u8; part.len() / 4 * 3];
-                            let Ok(n) = B64.decode_slice(part, &mut bytes) else { break };
-                            bytes.truncate(n);
-                            let chunk = if crate::config::OUTPUT_PCM24 {
-                                AudioChunk::Pcm24(
-                                    bytes.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect(),
-                                )
-                            } else {
-                                AudioChunk::Ulaw(bytes)
-                            };
-                            let _ = audio_tx.send(chunk);
+                    for part in raw.delta.as_bytes().chunks(B64_BLOCK) {
+                        let mut bytes = [0u8; B64_BLOCK / 4 * 3];
+                        if let Ok(n) = B64.decode_slice(part, &mut bytes) {
+                            let _ = audio_tx.send(to_chunk(&bytes[..n]));
                         }
                     }
                 }
@@ -240,10 +347,12 @@ fn handle_ws_event(
                         let _ = tx.send(event);
                     }
                 }
-                Err(e) => error!("JSON 解析失敗（{} bytes）：{e}", assembling.len()),
+                Err(e) => error!("JSON 解析失敗（{} bytes）：{e}", st.assembling.len()),
             }
-            // 保留容量重複使用，避免反覆配置造成碎片化
-            assembling.clear();
+            st.assembling.clear();
+            if st.assembling.capacity() > ASSEMBLE_KEEP {
+                st.assembling.shrink_to(ASSEMBLE_CAP);
+            }
         }
         _ => {}
     }

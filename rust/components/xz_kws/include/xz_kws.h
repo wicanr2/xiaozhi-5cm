@@ -16,6 +16,10 @@ int xz_kws_feed(const int16_t *pcm16k, int samples);
 void xz_kws_reset(void);
 /// 實際用掉的 arena bytes（init 後才有意義）。
 size_t xz_kws_arena_used(void);
+/// 對話中暫停偵測：釋放直譯器與 tensor arena，把記憶體讓給對話。成功回 0。
+int xz_kws_suspend(void);
+/// 回到待機時恢復偵測：重新配置 arena 並清空狀態。成功回 0。
+int xz_kws_resume(void);
 
 #ifdef __cplusplus
 }

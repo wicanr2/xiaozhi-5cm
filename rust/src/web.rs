@@ -12,8 +12,19 @@ use esp_idf_svc::{
     sys,
 };
 
-const MAX_RESPONSE: usize = 32 * 1024;
+/// SSE 單行上限；更長的行（response.completed 等整包事件）直接略過，不放進記憶體
+const LINE_CAP: usize = 4096;
+/// 摘要文字上限
+const TEXT_CAP: usize = 4096;
+const TEXT_DELTA: &[u8] = br#""type":"response.output_text.delta""#;
 
+fn contains(h: &[u8], n: &[u8]) -> bool {
+    h.windows(n.len()).any(|w| w == n)
+}
+
+/// 查詢用串流（SSE）回傳，只收 output_text 的文字片段。
+/// 不限制時模型可能搜 4 到 5 次，花 20 到 30 秒、回應 30 到 40 KB；
+/// reasoning low 加 max_tool_calls 2 實測 4 到 8 秒。
 pub fn web_search(api_key: &str, model: &str, query: &str) -> Result<String> {
     let mut conn = EspHttpConnection::new(&Configuration {
         crt_bundle_attach: Some(sys::esp_crt_bundle_attach),
@@ -25,6 +36,9 @@ pub fn web_search(api_key: &str, model: &str, query: &str) -> Result<String> {
     let body = serde_json::json!({
         "model": model,
         "tools": [{"type": "web_search"}],
+        "reasoning": {"effort": "low"},
+        "max_tool_calls": 2,
+        "stream": true,
         "instructions": "你是語音助理的查詢工具。用繁體中文、台灣用語，三句以內摘要重點，附上資料的日期。不要網址、不要條列、不要 Markdown，適合直接念出來。",
         "input": query,
     })
@@ -43,38 +57,53 @@ pub fn web_search(api_key: &str, model: &str, query: &str) -> Result<String> {
     conn.initiate_response()?;
     let status = conn.status();
 
-    let mut raw = Vec::with_capacity(4096);
     let mut buf = [0u8; 1024];
+    if status != 200 {
+        let n = conn.read(&mut buf).unwrap_or(0);
+        bail!("HTTP {status}：{}", String::from_utf8_lossy(&buf[..n.min(300)]));
+    }
+
+    let mut text = String::new();
+    let mut line: Vec<u8> = Vec::with_capacity(1024);
+    let mut skipping = false;
+    let mut failed: Option<String> = None;
     loop {
         let n = conn.read(&mut buf)?;
         if n == 0 {
             break;
         }
-        if raw.len() + n > MAX_RESPONSE {
-            bail!("回應超過 {MAX_RESPONSE} bytes");
-        }
-        raw.extend_from_slice(&buf[..n]);
-    }
-    if status != 200 {
-        bail!("HTTP {status}：{}", String::from_utf8_lossy(&raw[..raw.len().min(200)]));
-    }
-
-    // 取 output[] 裡 type=message 的 content[] 中 type=output_text 的 text
-    let v: serde_json::Value = serde_json::from_slice(&raw)?;
-    let mut text = String::new();
-    for item in v["output"].as_array().into_iter().flatten() {
-        if item["type"] == "message" {
-            for c in item["content"].as_array().into_iter().flatten() {
-                if c["type"] == "output_text" {
-                    if let Some(t) = c["text"].as_str() {
-                        text.push_str(t);
+        for &c in &buf[..n] {
+            if c != b'\n' {
+                if !skipping {
+                    if line.len() < LINE_CAP {
+                        line.push(c);
+                    } else {
+                        skipping = true;
+                        line.clear();
                     }
                 }
+                continue;
             }
+            if !skipping && line.starts_with(b"data: ") {
+                let data = &line[6..];
+                if contains(data, TEXT_DELTA) {
+                    if let Ok(v) = serde_json::from_slice::<serde_json::Value>(data) {
+                        if let Some(d) = v["delta"].as_str() {
+                            if text.len() + d.len() <= TEXT_CAP {
+                                text.push_str(d);
+                            }
+                        }
+                    }
+                } else if contains(data, br#""type":"response.failed""#) || contains(data, br#""type":"error""#) {
+                    failed = Some(String::from_utf8_lossy(&data[..data.len().min(300)]).into_owned());
+                }
+            }
+            skipping = false;
+            line.clear();
         }
     }
     if text.is_empty() {
-        bail!("回應沒有 output_text");
+        bail!("回應沒有 output_text{}", failed.map(|f| format!("：{f}")).unwrap_or_default());
     }
     Ok(text)
 }

@@ -29,6 +29,8 @@ TfLiteTensor *s_in = nullptr;
 TfLiteTensor *s_out = nullptr;
 int s_window = 0, s_stride = 0;
 int8_t *s_ring = nullptr;  // window × FEATURES，環形
+const tflite::Model *s_model = nullptr;
+size_t s_arena_bytes = 0;
 int s_head = 0;            // 下一幀寫入位置
 int s_filled = 0;
 int s_since = 0;           // 距上次推論的幀數
@@ -69,6 +71,8 @@ int run_inference() {
 }
 }  // namespace
 
+static tflite::MicroMutableOpResolver<12> *resolver_ptr();
+
 extern "C" int xz_kws_init(const uint8_t *model, size_t model_len, size_t arena_bytes, int window_frames,
                            int stride_frames) {
     (void)model_len;
@@ -80,34 +84,10 @@ extern "C" int xz_kws_init(const uint8_t *model, size_t model_len, size_t arena_
         ESP_LOGE(TAG, "模型 schema %lu 不符", (unsigned long)m->version());
         return -2;
     }
-    static tflite::MicroMutableOpResolver<12> resolver;
-    static bool ops_added = false;
-    if (!ops_added) {
-        resolver.AddConv2D();
-        resolver.AddDepthwiseConv2D();
-        resolver.AddFullyConnected();
-        resolver.AddAveragePool2D();
-        resolver.AddMaxPool2D();
-        resolver.AddMean();
-        resolver.AddReshape();
-        resolver.AddLogistic();
-        resolver.AddSoftmax();
-        resolver.AddQuantize();
-        resolver.AddDequantize();
-        resolver.AddAdd();
-        ops_added = true;
-    }
-    s_arena = (uint8_t *)heap_caps_malloc(arena_bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (!s_arena) return -3;
-    static tflite::MicroInterpreter *interp = nullptr;
-    interp = new tflite::MicroInterpreter(m, resolver, s_arena, arena_bytes);
-    if (interp->AllocateTensors() != kTfLiteOk) {
-        ESP_LOGE(TAG, "AllocateTensors 失敗（arena %u bytes 可能不夠）", (unsigned)arena_bytes);
-        return -4;
-    }
-    s_interp = interp;
-    s_in = interp->input(0);
-    s_out = interp->output(0);
+    s_model = m;
+    s_arena_bytes = arena_bytes;
+    if (xz_kws_resume() != 0) return -4;
+    tflite::MicroInterpreter *interp = s_interp;
     if (s_in->type != kTfLiteInt8 || s_out->type != kTfLiteInt8) return -5;
     s_in_scale = s_in->params.scale;
     s_in_zp = s_in->params.zero_point;
@@ -155,6 +135,59 @@ extern "C" void xz_kws_reset(void) {
     s_filled = 0;
     s_since = 0;
     if (s_fe_ready) FrontendReset(&s_fe);
+}
+
+static tflite::MicroMutableOpResolver<12> *resolver_ptr() {
+    static tflite::MicroMutableOpResolver<12> r;
+    static bool added = false;
+    if (!added) {
+        r.AddConv2D();
+        r.AddDepthwiseConv2D();
+        r.AddFullyConnected();
+        r.AddAveragePool2D();
+        r.AddMaxPool2D();
+        r.AddMean();
+        r.AddReshape();
+        r.AddLogistic();
+        r.AddSoftmax();
+        r.AddQuantize();
+        r.AddDequantize();
+        r.AddAdd();
+        added = true;
+    }
+    return &r;
+}
+
+extern "C" int xz_kws_suspend(void) {
+    if (s_interp) {
+        delete s_interp;
+        s_interp = nullptr;
+    }
+    if (s_arena) {
+        heap_caps_free(s_arena);
+        s_arena = nullptr;
+    }
+    s_in = s_out = nullptr;
+    return 0;
+}
+
+extern "C" int xz_kws_resume(void) {
+    if (s_interp || !s_model) return 0;
+    s_arena = (uint8_t *)heap_caps_malloc(s_arena_bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!s_arena) {
+        ESP_LOGE(TAG, "arena 配置失敗（%u bytes）", (unsigned)s_arena_bytes);
+        return -3;
+    }
+    s_interp = new tflite::MicroInterpreter(s_model, *resolver_ptr(), s_arena, s_arena_bytes);
+    if (s_interp->AllocateTensors() != kTfLiteOk) {
+        ESP_LOGE(TAG, "AllocateTensors 失敗（arena %u bytes 可能不夠）", (unsigned)s_arena_bytes);
+        xz_kws_suspend();
+        return -4;
+    }
+    s_in = s_interp->input(0);
+    s_out = s_interp->output(0);
+    if (s_ring) xz_kws_reset();
+    return 0;
 }
 
 extern "C" size_t xz_kws_arena_used(void) {

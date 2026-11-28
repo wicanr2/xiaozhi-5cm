@@ -24,6 +24,8 @@ const ECHO_GUARD_MS: u32 = 600;
 const PLAYBACK_IDLE_MS: u32 = 500;
 /// 聆聽中多久沒人說話就結束對話
 const IDLE_END_MS: u32 = 15_000;
+/// 說話狀態下超過這麼久沒有任何語音，就當作回覆遺失，強制回到聆聽
+const SPEAKING_STALL_MS: u32 = 20_000;
 
 #[derive(Debug)]
 pub enum EndReason {
@@ -34,6 +36,16 @@ pub enum EndReason {
 
 pub fn run(shared: &Arc<Shared>, screen: &mut Option<Display>) -> Result<EndReason> {
     ui::draw(screen, Screen::Sun("connecting"));
+    // 請麥克風執行緒先釋放喚醒詞的記憶體（它每 60 ms 檢查一次）
+    shared.standby.store(false, Relaxed);
+    std::thread::sleep(Duration::from_millis(150));
+    let result = converse(shared, screen);
+    // 連線已全部釋放，喚醒詞可以重新配置
+    shared.standby.store(true, Relaxed);
+    result
+}
+
+fn converse(shared: &Arc<Shared>, screen: &mut Option<Display>) -> Result<EndReason> {
     let t0 = Instant::now();
     let mut rt = Realtime::connect(config::OPENAI_API_KEY, config::OPENAI_MODEL)?;
     wait_for(&rt, |e| matches!(e, Event::Connected), Duration::from_secs(15))?;
@@ -53,11 +65,13 @@ pub fn run(shared: &Arc<Shared>, screen: &mut Option<Display>) -> Result<EndReas
     let mut response_done = false;
     let mut goodbye = false;
     let mut last_activity = now_ms();
+    let mut speaking_since = 0u32;
     let reason = loop {
         match rt.events.recv_timeout(Duration::from_millis(100)) {
             Ok(Event::SpeechStarted) => last_activity = now_ms(),
             Ok(Event::ResponseCreated) => {
                 if !shared.speaking.swap(true, Relaxed) {
+                    speaking_since = now_ms();
                     audio::enable_pa(true);
                     ui::draw(screen, Screen::Sun("speaking"));
                 }
@@ -86,12 +100,15 @@ pub fn run(shared: &Arc<Shared>, screen: &mut Option<Display>) -> Result<EndReas
                     info!("<< {sentence}");
                     sentence.clear();
                 }
-                if status != "cancelled" {
-                    if tool_pending {
-                        tool_pending = false;
-                    } else {
-                        response_done = true;
-                    }
+                if status != "completed" {
+                    info!("回覆狀態 {status}");
+                }
+                // cancelled（例如被當成插話）也要收尾，否則說話狀態會一直卡著；
+                // 若伺服器接著產生新回覆，ResponseCreated 會再進入說話狀態
+                if tool_pending && status != "cancelled" {
+                    tool_pending = false;
+                } else {
+                    response_done = true;
                 }
             }
             Ok(Event::Error { code, message }) => warn!("OpenAI error {code}: {message}"),
@@ -116,6 +133,16 @@ pub fn run(shared: &Arc<Shared>, screen: &mut Option<Display>) -> Result<EndReas
             last_activity = now_ms();
             ui::draw(screen, Screen::Frame("listening"));
         }
+        // 保險：說話狀態卡住（收不到 response.done 也沒有語音）就強制恢復
+        if shared.speaking.load(Relaxed)
+            && !tool_pending
+            && now_ms().wrapping_sub(speaking_since) > SPEAKING_STALL_MS
+            && now_ms().wrapping_sub(shared.last_play_ms.load(Relaxed)) > SPEAKING_STALL_MS
+        {
+            warn!("說話狀態逾時，回到聆聽");
+            response_done = true;
+            shared.last_play_ms.store(now_ms().wrapping_sub(PLAYBACK_IDLE_MS + 1), Relaxed);
+        }
         if !shared.speaking.load(Relaxed) && !tool_pending && now_ms().wrapping_sub(last_activity) > IDLE_END_MS {
             break EndReason::Idle;
         }
@@ -124,7 +151,7 @@ pub fn run(shared: &Arc<Shared>, screen: &mut Option<Display>) -> Result<EndReas
     *shared.session.lock().unwrap() = None;
     shared.speaking.store(false, Relaxed);
     audio::enable_pa(false);
-    // 先釋放所有送出端與連線（WebSocket、TLS、28 KB 重組緩衝），再記錄 heap
+    // 先釋放所有送出端與連線（WebSocket、TLS、重組緩衝），再記錄 heap
     drop(sender);
     drop(rt);
     std::thread::sleep(Duration::from_millis(300));

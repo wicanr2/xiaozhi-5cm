@@ -109,3 +109,25 @@ rust/
 | 送問句途中卡死，`Could not lock ws-client` | esp_websocket_client 執行回呼時持有 client 鎖；回呼卡在滿的 channel 上，主程式 send 拿不到鎖 | 控制事件走無上限 channel；語音走有上限 channel，只由不呼叫 send 的播放執行緒消化 |
 | 回覆被 `cancelled` | 問句中間停頓，server VAD 先開始回覆，後半句被當成插話 | `cancelled` 的回覆不算數，繼續等下一段 |
 | 大量 `ESP_ERR_INVALID_ARG` 事件 | esp_websocket_client 1.8 新增的事件 esp-idf-svc 不認得 | 降為 debug 記錄 |
+
+## 記憶體分析與修正（2026-11-29）
+
+症狀：喚醒後對話，第一次回覆就重開機，log 為 `memory allocation of 2880 bytes failed` 或 `25600 bytes failed`。
+
+用 `riscv32-esp-elf-addr2line` 解當機時的 stack，停在 `serde_json::from_slice::<RawEvent>` 裡的 `Cow<str>::deserialize → StringVisitor`。
+
+| 原因 | 說明 | 修正 |
+|---|---|---|
+| 語音在 RAM 存兩份 | PCM 24 kHz 的 `response.output_audio.delta` 一則約 25.8 KB。先整則重組（28 KB 緩衝），解析時 `delta` 又複製一份。serde 只有在欄位型別直接是 `Cow<str>` 時才借用緩衝，`Option<Cow<str>>` 一律複製 | 語音訊息改為串流解碼：找到 `"delta":"` 後每 3,840 個 base64 字元（60 ms）解碼送出。其餘欄位改成 `Cow<str>` |
+| 第一段太短 | WebSocket 第一段有時不到 200 bytes，還沒出現 `"delta":"`，整則退回重組，緩衝撐到 32 KB | 前 4 KB 內每收一段都重新找標記 |
+| 喚醒詞 arena 時機 | 28 KB arena 在 TLS 握手時仍佔用，對話結束時又在連線釋放前配置回來，造成碎片 | 連線前釋放，連線完全關閉後才配置 |
+| 網路查詢回應過大 | 預設設定下模型搜 4 到 5 次，22 到 29 秒，回應 30 到 39 KB | `reasoning.effort=low`、`max_tool_calls=2`，改用 SSE 只收 `output_text.delta`：6 到 10 秒 |
+
+一併修正的行為問題：
+
+- 回覆被取消（`cancelled`）時不收尾，說話狀態永遠卡住；現在一樣回到聆聽，另加 20 秒無語音的保險。
+- 喚醒詞 frontend（降噪、PCAN）從零狀態開始需要時間收斂，開機後約 2 秒會誤觸發；初始化與恢復後前 3 秒不判定。
+
+驗證：`tools/realtime/e2e_speaker.py` 用筆電喇叭播合成語音給裝置聽，從序列埠 log 等反應。6 輪（新聞、天氣、Wi-Fi 各 2 次）全部完成，查詢 4/4 成功，全程 heap 最低 47.7 KB（修正前最低 8 KB 後當機）。
+
+待查：每次對話結束後的 free heap 約少 1 KB（6 輪從 150,348 降到 145,680 bytes），可能有小洩漏，需要長時間測試確認。
