@@ -67,7 +67,15 @@ struct Profile {
     user: Store,
 }
 
+/// 雲端記憶開關（指令介面 profile on/off，存在 NVS；預設開）
+pub static MODE_ON: AtomicBool = AtomicBool::new(true);
+
+/// 有設定網址而且開關是開的
 pub fn enabled() -> bool {
+    configured() && MODE_ON.load(Relaxed)
+}
+
+pub fn configured() -> bool {
     !config::PROFILE_URL.is_empty()
 }
 

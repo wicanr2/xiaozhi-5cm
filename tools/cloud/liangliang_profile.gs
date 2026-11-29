@@ -2,7 +2,8 @@
  * 亮亮的雲端個性與記憶（Google Apps Script 網頁服務，資料存在綁定的 Google 試算表）。
  *
  * 安裝：見 docs/07-cloud-memory.md。
- * - 試算表分頁：soul（A1 是個性設定）、memory（A 欄一列一筆，亮亮的筆記）、user（A 欄一列一筆，家人檔案）、log（寫入紀錄）
+ * - 個性：試算表同一個資料夾裡的 soul.md（Google 文件或純文字檔），找不到才用 soul 分頁的 A1
+ * - 試算表分頁：memory（A 欄一列一筆，亮亮的筆記）、user（A 欄一列一筆，家人檔案）、log（寫入紀錄）
  * - 指令碼屬性 SECRET：裝置的 PROFILE_SECRET，對不上就拒絕
  *
  * 請求：POST JSON
@@ -62,13 +63,31 @@ function writeEntries_(target, entries) {
 }
 
 function getAll_() {
-  var soul = String(sheet_("soul").getRange("A1").getValue() || "").trim().slice(0, LIMITS.soul);
+  var soul = soulText_().trim().slice(0, LIMITS.soul);
   return {
     ok: true,
     soul: soul,
     memory: store_("memory", readEntries_("memory")),
     user: store_("user", readEntries_("user")),
   };
+}
+
+/** 個性：試算表所在資料夾的 soul.md；沒有就用 soul 分頁 A1 */
+function soulText_() {
+  try {
+    var parents = DriveApp.getFileById(SpreadsheetApp.getActiveSpreadsheet().getId()).getParents();
+    while (parents.hasNext()) {
+      var files = parents.next().getFilesByName("soul.md");
+      if (files.hasNext()) {
+        var f = files.next();
+        if (f.getMimeType() === MimeType.GOOGLE_DOCS) return DocumentApp.openById(f.getId()).getBody().getText();
+        return f.getBlob().getDataAsString("UTF-8");
+      }
+    }
+  } catch (err) {
+    // 沒有 Drive 權限或讀取失敗就退回 A1
+  }
+  return String(sheet_("soul").getRange("A1").getValue() || "");
 }
 
 function store_(target, entries) {

@@ -179,6 +179,39 @@ def colored_noise(n, kind, rng):
     return y / (np.std(y) + 1e-9)
 
 
+def _click(rng, hf):
+    """一下敲擊：高頻短脈衝（按鍵、滑鼠）或低頻撞擊（鍵帽觸底、敲桌子）"""
+    m = int(0.04 * SR)
+    t = np.arange(m) / SR
+    if hf:
+        sos = butter(4, [rng.uniform(800, 1500), rng.uniform(4000, 7000)], btype="band", fs=SR, output="sos")
+        x = sosfilt(sos, rng.randn(m)) * np.exp(-t / rng.uniform(0.004, 0.015))
+    else:
+        x = np.sin(2 * np.pi * rng.uniform(120, 400) * t) * np.exp(-t / rng.uniform(0.01, 0.03))
+    return x / (np.max(np.abs(x)) + 1e-9)
+
+
+def click_noise(n, rng):
+    """敲擊聲背景：打字、敲桌子、滑鼠點擊，六成加房間回音。回傳 RMS 正規化的音訊。
+    第一版模型沒看過敲擊聲，實測鍵盤聲每小時誤觸發數百次（tools/kws/train/noise_probe.py）。"""
+    out = np.zeros(n, np.float64)
+    style = rng.choice(["typing", "tap", "mouse"], p=[0.6, 0.25, 0.15])
+    t = rng.uniform(0, 0.3)
+    while t < n / SR:
+        for _ in range(rng.randint(3, 14) if style == "typing" else rng.randint(1, 5)):
+            parts = ((0.0, True, 1.0), (0.0, False, 0.5), (rng.uniform(0.04, 0.09), True, 0.6))
+            if style == "tap":
+                parts = ((0.0, rng.rand() < 0.3, 1.0),)
+            for dt, hf, g in parts:
+                k = _click(rng, hf) * g * 10 ** (rng.uniform(-4, 4) / 20)
+                place(out, k, int((t + dt) * SR))
+            t += rng.uniform(0.08, 0.3) if style == "typing" else rng.uniform(0.15, 0.6)
+        t += rng.uniform(0.3, 2.0)
+    if rng.rand() < 0.6:
+        out = fftconvolve(out, random_rir(rng))[:n]
+    return (out / (rms(out) + 1e-9)).astype(np.float32)
+
+
 def rms(x):
     return float(np.sqrt(np.mean(x.astype(np.float64) ** 2) + 1e-12))
 
@@ -326,11 +359,19 @@ def make_background(n, rng, bgsrc, kind=None):
     babble, noise = bgsrc.get("babble") or [], bgsrc.get("noise") or []
     if kind is None:
         if noise:
-            kind = rng.choice(["white", "pink", "brown", "babble", "silence", "mix", "real", "realmix"],
-                              p=[0.08, 0.12, 0.08, 0.17, 0.05, 0.1, 0.3, 0.1])
+            kind = rng.choice(["white", "pink", "brown", "babble", "silence", "mix", "real", "realmix",
+                               "clicks", "realclicks"],
+                              p=[0.07, 0.1, 0.07, 0.15, 0.04, 0.08, 0.25, 0.08, 0.08, 0.08])
         else:
-            kind = rng.choice(["white", "pink", "brown", "babble", "silence", "mix"],
-                              p=[0.15, 0.2, 0.15, 0.25, 0.1, 0.15])
+            kind = rng.choice(["white", "pink", "brown", "babble", "silence", "mix", "clicks"],
+                              p=[0.13, 0.17, 0.13, 0.22, 0.08, 0.13, 0.14])
+    if kind == "realclicks" and not noise:
+        kind = "clicks"
+    if kind == "clicks":
+        return click_noise(n, rng), kind, False
+    if kind == "realclicks":   # 真實底噪（原音量）+ 敲擊聲（比底噪高 6 到 30 dB）
+        r = real_noise(n, rng, noise)
+        return (r + click_noise(n, rng) * rms(r) * 10 ** (rng.uniform(6, 30) / 20)).astype(np.float32), kind, True
     if kind in ("real", "realmix") and not noise:
         kind = "pink"
     if kind == "silence":

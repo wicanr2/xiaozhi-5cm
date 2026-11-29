@@ -144,6 +144,7 @@ fn run() -> Result<()> {
 
     // Wi-Fi 候選：指令介面存在 NVS 的清單，加上 device.env 編進韌體的清單
     let store = ctl::Store::open(nvs.clone())?;
+    profile::MODE_ON.store(store.profile_mode(), Relaxed);
     let networks = store.networks(config::WIFI);
     ui.show(Screen::Wifi);
     let wifi = wifi::connect(peripherals.modem, sysloop, nvs, &networks)?;

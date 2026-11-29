@@ -8,15 +8,16 @@
 
 | 功能 | 做法 |
 |---|---|
-| 喚醒詞「你好亮亮」 | 自訓 int8 模型（22 KB），TensorFlow Lite Micro 在裝置上每 100 ms 推論一次 |
-| 語音對話 | OpenAI Realtime `gpt-realtime-2.1`，聲線 `marin`。上傳 8 kHz μ-law，下行 24 kHz PCM |
+| 喚醒詞「你好亮亮」 | 自訓 int8 模型（22 KB），TensorFlow Lite Micro 在裝置上每 100 ms 推論一次。另加「像不像說話」的檢查：最近 1.3 秒內要有連續 200 ms 的有聲段，擋掉鍵盤等敲擊聲 |
+| 語音對話 | OpenAI Realtime `gpt-realtime-2.1`，聲線 `marin`。上傳 8 kHz μ-law，下行 24 kHz PCM。轉文字（只用在 log）用 `gpt-transcribe` |
 | 網路查詢 | 模型呼叫 `web_search` 工具時，裝置另外呼叫 Responses API（`gpt-5.5` 加 web search），約 6 到 10 秒 |
 | 唱歌 | 清唱：說「唱某某歌」，裝置呼叫 `gpt-audio-1.5` 串流清唱，約 1 秒後開始。音樂盒：五首公版兒歌（小星星、兩隻老虎、生日快樂、小蜜蜂、瑪莉有隻小綿羊），旋律在裝置上即時合成，只有曲調 |
 | 裝置工具 | 查詢 Wi-Fi 與音量、調整音量、主人道別時結束對話 |
 | 螢幕 | 128×64 單色 OLED。左邊全家福，右邊中文狀態；聆聽時有耳朵動畫，說話時有嘴巴動畫 |
 | 提示音與招呼 | 開機歡迎音、喚醒回應。待機太久會主動招呼，台詞依 `firmware/idle_lines.txt` 輪流，由 `gpt-audio-1.5` 念出；連不上網路時播內建的「有人在嗎～我是亮亮」 |
 | Wi-Fi | `device.env` 最多三組，另可從筆電用指令介面新增三組，開機時連訊號最強的一組 |
-| 個性與記憶 | 存在家人自己的 Google 試算表，經 Apps Script 讀寫。對話開始時載入；主人說出喜好、生日等，模型自己記下，滿了會自己整理舊的（見 [docs/07](docs/07-cloud-memory.md)） |
+| 個性 | 基本個性在 `firmware/soul.md`（天真活潑、好奇、愛問為什麼），編進韌體；開雲端記憶時，Drive 上的 `soul.md` 接在後面並優先 |
+| 雲端記憶 | 家人檔案與亮亮的筆記存在家人自己的 Google 試算表，經 Apps Script 讀寫。待機時讀進 flash，對話開始時帶入；主人說出喜好、生日等，模型自己記下，滿了會自己整理舊的。可用 `tools/ctl.sh profile on/off` 開關（見 [docs/07](docs/07-cloud-memory.md)） |
 | 指令介面 | TCP 9001 一行一個 JSON，mDNS 名稱 `liangliang.local`，查狀態與管理 Wi-Fi |
 
 ## 架構
@@ -85,6 +86,7 @@ chmod 600 device.env
 | `WIFI_1_*` 到 `WIFI_3_*` | 最多三組 Wi-Fi。SSID 前後有空白要照實填，整個值用雙引號包起來 |
 | `IDLE_CALL_MINUTES`、`ACTIVE_HOURS` | 待機多久主動招呼（0 = 關閉），以及允許招呼的時段（台灣時間） |
 | `KWS_THRESHOLD` | 喚醒詞門檻 0 到 255，預設 204。越低越容易叫醒，也越容易誤觸發 |
+| `OPENAI_TRANSCRIBE_MODEL` | Realtime 裡的語音轉文字，預設 `gpt-transcribe`（`gpt-4o-mini-transcribe` 2027-02-26 停用） |
 | `GPT_AUDIO_MODEL` | 清唱與招呼台詞用的模型，預設 `gpt-audio-1.5` |
 | `PROFILE_URL`、`PROFILE_SECRET` | 雲端個性與記憶的 Apps Script 網址與密碼，空的就不啟用，安裝見 [docs/07](docs/07-cloud-memory.md) |
 | `RECORD_PORT` | `1` 開啟錄音埠（TCP 9000），收集喚醒詞樣本時才開，預設關閉省記憶體 |
@@ -137,6 +139,8 @@ tools/ctl.sh wifi add "新的 SSID"     # 密碼先找 device.env 同名的 WIFI
 tools/ctl.sh wifi list
 tools/ctl.sh wifi apply              # 重新開機，挑訊號最強的一組連線
 tools/ctl.sh greet                   # 立刻念一句招呼台詞（測試用）
+tools/ctl.sh profile off             # 關掉雲端記憶（on 打開），存在裝置上，下一次對話生效
+tools/ctl.sh profile refresh         # 手機改了 Drive 的 soul.md 或試算表後，立刻重新讀
 ```
 
 裝置找不到 `liangliang.local` 時，加 `--host <IP>`。`device.env` 的三組一直保留當備援，新增的清單存在裝置上，最多三組。
@@ -201,6 +205,66 @@ tools/ctl.sh greet                   # 立刻念一句招呼台詞（測試用�
 - 板子上沒有 BOOT 鍵，只有電源開關，要開始對話只能說喚醒詞。韌體仍保留 GPIO9 按鍵的處理。
 - Realtime 模型多半拒唱（`gpt-realtime-2.1` 實測 7 次只唱 1 次），所以清唱改由 `gpt-audio-1.5` 負責。有版權的流行歌，模型可能拒唱或只唱一段，旋律也不一定跟原曲相同。
 - 音樂盒要加歌，在 `rust/src/music.rs` 用簡譜字串新增。
+
+## 實測紀錄
+
+2026-11-29 在 xmini-c3-v3 實機上的結果。量測方法與完整數字見各 docs。
+
+### 記憶體
+
+| 項目 | 結果 |
+|---|---|
+| 洩漏 | Rust std 在 ESP-IDF 上每條執行緒結束後留下約 176 bytes；每次對話建立三條，合計約 500 bytes。改成常駐執行緒後，連續 10 輪對話結束時的 free heap 在 ±150 bytes 內 |
+| 對話中最低 free heap | 一般對話約 40 到 46 KB；清唱時兩條 TLS 同開約 31 KB |
+| stack 依實測縮小 | 主執行緒 5.5 KB、麥克風 4.5 KB、網路 7 KB、畫面 3 KB、播放 3 KB、指令 5 KB，各留約 2 KB 餘裕 |
+
+細節見 [docs/05](docs/05-rust-plan.md) 的「記憶體洩漏」與「清唱、招呼台詞與截圖」。
+
+### 喚醒詞被鍵盤聲誤觸發
+
+家人反映亮亮常常自己說「我在哦」（喚醒回應的提示音）。用合成打字聲餵給第一版模型（`tools/kws/train/noise_probe.py`，裝置同一套特徵與判定）：
+
+| 打字聲 | 原本每小時誤觸發 | 加「連續 200 ms 有聲」檢查後 |
+|---|---|---|
+| 小聲（-30 dBFS） | 24 | 0 |
+| 中等（-20 dBFS） | 282 | 0 |
+| 大聲（-12 dBFS） | 516 | 0 |
+| 大聲加 0.4 秒房間回音 | 6 | 6 |
+
+真人「你好亮亮」錄音 62/62 仍能喚醒。實機用筆電喇叭播 2 分鐘大聲打字聲，檢查擋下 100 次以上，漏過 1 次。原因是第一版的負樣本沒有敲擊聲，所以重新訓練時加入合成的打字、敲桌子、滑鼠聲（含房間回音）。
+
+### 唱歌
+
+| 模型 | 會唱嗎 |
+|---|---|
+| `gpt-realtime-2.1`（對話用） | 7 次只唱 1 次 |
+| `gpt-audio-1.5` | 每次都唱，用來清唱 |
+| `gpt-audio-mini`、`gpt-4o-mini-tts` | 用念的 |
+
+音樂盒〈小星星〉用裝置麥克風錄音驗證，42 個音的音高與節拍都正確。
+
+### 雲端記憶
+
+| 項目 | 結果 |
+|---|---|
+| ESP32 讀一次 Apps Script | 8.6 到 10.1 秒（兩條 TLS 加 Apps Script 執行）；筆電 2 到 4.4 秒 |
+| ESP32 寫入一次 | 6.6 到 6.8 秒 |
+| 讀取時機 | 待機時讀、存 flash。對話中讀的話，主人的第一句話會比記憶先到，heap 也掉到 22 KB |
+| 端對端 | 說「我最喜歡紫色」→ 模型自己寫進家人檔案 → 對話結束自動同步 → 下一次問「你知道我最喜歡什麼顏色嗎」→「我記得是紫色！」 |
+
+### OpenAI 模型停用盤點
+
+依 [OpenAI 停用公告](https://developers.openai.com/api/docs/deprecations) 與 `GET /v1/models` 的 `shutdown_date`：
+
+| 用途 | 模型 | 狀態 |
+|---|---|---|
+| 對話 | `gpt-realtime-2.1` | 沒有停用日；2027-01-20 停用的是舊的 `gpt-realtime`，官方替代就是 2.1 |
+| 清唱、招呼 | `gpt-audio-1.5` | 沒有停用日；`gpt-audio`、`gpt-audio-mini` 2027-01-20 停用 |
+| 網路查詢 | `gpt-5.5` | 沒有停用日 |
+| 轉文字 | `gpt-4o-mini-transcribe` → `gpt-transcribe` | 舊的 2027-02-26 停用；新的在 Realtime 裡實測可用，5 句有 4 句輸出繁體 |
+| 產生提示音（開發工具） | `gpt-4o-mini-tts` → `gpt-audio-1.5` | 舊的 2027-01-06 停用；`tools/realtime/make_clip.py` 已改用新的 |
+
+GPT-Live（`gpt-live-1.1`，`v1/live/sessions`）是另一套 API，事件與工具處理都不同，官方沒有說它取代 Realtime，目前不遷移。
 
 ## 舊架構
 

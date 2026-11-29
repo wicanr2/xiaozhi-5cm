@@ -37,6 +37,7 @@ const MAX_SAVED: usize = 3;
 const LINE_CAP: u64 = 1024;
 const NVS_NAMESPACE: &str = "xz_ctl";
 const NVS_KEY: &str = "wifi";
+const NVS_PROFILE_MODE: &str = "cloud_mem";
 
 #[derive(Serialize, Deserialize, Clone)]
 struct Saved {
@@ -64,6 +65,16 @@ impl Store {
 
     fn save(&mut self, list: &[Saved]) -> Result<()> {
         self.nvs.set_str(NVS_KEY, &serde_json::to_string(list)?)?;
+        Ok(())
+    }
+
+    /// 雲端記憶開關；沒存過就是開
+    pub fn profile_mode(&self) -> bool {
+        !matches!(self.nvs.get_u8(NVS_PROFILE_MODE), Ok(Some(0)))
+    }
+
+    fn set_profile_mode(&mut self, on: bool) -> Result<()> {
+        self.nvs.set_u8(NVS_PROFILE_MODE, on as u8)?;
         Ok(())
     }
 
@@ -168,6 +179,7 @@ impl Ctl {
                     "min_heap": min,
                     "uptime_s": now_ms() / 1000,
                     "standby": self.shared.standby.load(Relaxed),
+                    "cloud_memory": if crate::profile::configured() { json!(crate::profile::enabled()) } else { json!("未設定") },
                 })
             }
             "wifi.list" => json!({
@@ -227,6 +239,19 @@ impl Ctl {
                 let Some(screen) = Screen::from_name(name) else { bail!("不認得的畫面 {name}") };
                 self.ui.show(screen);
                 json!({"ok": true})
+            }
+            // 雲端記憶開關：關掉時對話只用韌體內建的指示與個性，也不提供 memory 工具
+            "profile.mode" => {
+                if !crate::profile::configured() {
+                    bail!("沒有設定 PROFILE_URL");
+                }
+                let on = req["on"].as_bool().ok_or_else(|| anyhow::anyhow!("缺少 on（true 或 false）"))?;
+                self.store.set_profile_mode(on)?;
+                crate::profile::MODE_ON.store(on, Relaxed);
+                if on {
+                    let _ = self.shared.net.send(tools::NetJob::RefreshProfile);
+                }
+                json!({"ok": true, "cloud_memory": on, "message": "下一次對話開始生效"})
             }
             // 家人在手機上改了試算表後，立刻重新讀雲端個性與記憶
             "profile.refresh" => {

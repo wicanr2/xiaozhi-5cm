@@ -402,7 +402,7 @@ pub fn session_update(instructions: &str, voice: &str, tools: serde_json::Value)
             "audio": {
                 "input": {
                     "format": {"type": "audio/pcmu"},
-                    "transcription": {"model": "gpt-4o-mini-transcribe", "language": "zh",
+                    "transcription": {"model": crate::config::TRANSCRIBE_MODEL, "language": "zh",
                                       "prompt": "以下是台灣繁體中文的對話。"},
                     "turn_detection": {"type": "server_vad", "silence_duration_ms": 500}
                 },

@@ -31,9 +31,11 @@ fn main() {
     let env_path = root.join("device.env");
     let instr_path = root.join("firmware/instructions.txt");
     let lines_path = root.join("firmware/idle_lines.txt");
+    let soul_path = root.join("firmware/soul.md");
     println!("cargo:rerun-if-changed={}", env_path.display());
     println!("cargo:rerun-if-changed={}", instr_path.display());
     println!("cargo:rerun-if-changed={}", lines_path.display());
+    println!("cargo:rerun-if-changed={}", soul_path.display());
     println!("cargo:rerun-if-env-changed=XZ5CM_ROOT");
 
     let text = fs::read_to_string(&env_path)
@@ -52,7 +54,12 @@ fn main() {
     let idle_call: u32 = get("IDLE_CALL_MINUTES").parse().unwrap_or(20);
     let hours = get("ACTIVE_HOURS");
     let (h0, h1) = hours.split_once('-').and_then(|(a, b)| Some((a.trim().parse::<u32>().ok()?, b.trim().parse::<u32>().ok()?))).unwrap_or((8, 21));
-    let instructions = fs::read_to_string(&instr_path).expect("讀不到 firmware/instructions.txt").trim().replace("{MODEL}", &model);
+    let mut instructions = fs::read_to_string(&instr_path).expect("讀不到 firmware/instructions.txt").trim().replace("{MODEL}", &model);
+    // 基本個性（firmware/soul.md，公開版）；開雲端記憶時，Drive 上的 soul.md 會接在後面並優先
+    if let Ok(soul) = fs::read_to_string(&soul_path) {
+        instructions.push_str("\n\n");
+        instructions.push_str(soul.trim());
+    }
 
     let mut wifi = Vec::new();
     for i in 1..=3 {
@@ -88,6 +95,9 @@ fn main() {
     // gpt-audio：清唱與待機招呼台詞（firmware/idle_lines.txt 一行一句，# 開頭是註解）
     let audio_model = Some(get("GPT_AUDIO_MODEL")).filter(|s| !s.is_empty()).unwrap_or("gpt-audio-1.5".into());
     out += &format!("pub const GPT_AUDIO_MODEL: &str = {audio_model:?};\n");
+    // Realtime 裡的語音轉文字（只用在 log）：gpt-4o-mini-transcribe 2027-02-26 停用，預設 gpt-transcribe
+    let transcribe = Some(get("OPENAI_TRANSCRIBE_MODEL")).filter(|s| !s.is_empty()).unwrap_or("gpt-transcribe".into());
+    out += &format!("pub const TRANSCRIBE_MODEL: &str = {transcribe:?};\n");
     let lines: Vec<String> = fs::read_to_string(&lines_path)
         .unwrap_or_default()
         .lines()
