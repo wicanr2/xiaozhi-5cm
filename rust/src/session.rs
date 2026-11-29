@@ -65,7 +65,7 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
     let mut goodbye = false;
     let mut last_activity = now_ms();
     let mut speaking_since = 0u32;
-    // sing 工具：等「我來唱…」這句播完才開始播歌，播完才回填結果
+    // music_box 工具：等「我用音樂盒放…」這句播完才開始播，播完才回填結果
     let mut song: Option<(String, &'static music::Song)> = None;
     let mut song_ready = false;
     let reason = loop {
@@ -92,6 +92,15 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
                 info!("工具 {name} {arguments}");
                 tool_pending = true;
                 if name == "sing" {
+                    // gpt-audio 清唱：語音接在「我來唱…」後面，在同一條播放佇列播出
+                    ui.show(Screen::Singing);
+                    let _ = shared.net.send(tools::NetJob::Sing {
+                        sender: sender.clone(),
+                        call_id,
+                        arguments,
+                        audio: rt.audio_tx.clone(),
+                    });
+                } else if name == "music_box" {
                     let pick = serde_json::from_str::<serde_json::Value>(&arguments)
                         .ok()
                         .and_then(|a| a["song"].as_str().and_then(music::find));
@@ -104,7 +113,7 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
                     }
                 } else if name == "web_search" {
                     ui.show(Screen::Searching);
-                    let _ = shared.search.send(tools::SearchJob { sender: sender.clone(), call_id, arguments });
+                    let _ = shared.net.send(tools::NetJob::Search { sender: sender.clone(), call_id, arguments });
                 } else {
                     goodbye |= name == "end_conversation";
                     tools::reply(&sender, &call_id, &tools::run_local(&name, &arguments, shared))?;
@@ -189,6 +198,8 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
     drop(rt);
     std::thread::sleep(Duration::from_millis(300));
     info!("對話結束：{reason:?}");
+    // SAFETY: 查詢目前 task（main）的 stack 剩餘最小值（bytes）
+    info!("[stack] 主執行緒剩餘最少 {} bytes", unsafe { esp_idf_svc::sys::uxTaskGetStackHighWaterMark(core::ptr::null_mut()) });
     log_heap("對話結束");
     Ok(reason)
 }

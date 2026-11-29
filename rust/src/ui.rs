@@ -58,6 +58,22 @@ impl Screen {
         }
     }
 
+    /// 指令介面 screen.show 用的名稱
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "hello" => Screen::Hello,
+            "wifi" => Screen::Wifi,
+            "standby" => Screen::Standby,
+            "connecting" => Screen::Connecting,
+            "listening" => Screen::Listening,
+            "speaking" => Screen::Speaking,
+            "searching" => Screen::Searching,
+            "singing" => Screen::Singing,
+            "error" => Screen::Error,
+            _ => return None,
+        })
+    }
+
     fn anim(self) -> Option<&'static [u8]> {
         match self {
             Screen::Listening => Some(EAR),
@@ -80,7 +96,7 @@ impl Ui {
     pub fn spawn(display: Option<Display>) -> Result<Self> {
         let (tx, rx) = channel();
         if let Some(d) = display {
-            std::thread::Builder::new().name("ui".into()).stack_size(4096).spawn(move || run(d, rx))?;
+            std::thread::Builder::new().name("ui".into()).stack_size(3072).spawn(move || run(d, rx))?;
         }
         Ok(Self { tx })
     }
@@ -98,6 +114,12 @@ fn run(mut d: Display, rx: Receiver<Screen>) {
         if dirty {
             draw(&mut d, screen, frame);
             dirty = false;
+            if screen == Screen::Standby {
+                // SAFETY: 查詢目前 task 的 stack 剩餘最小值（bytes）
+                log::info!("[stack] 畫面執行緒剩餘最少 {} bytes", unsafe {
+                    esp_idf_svc::sys::uxTaskGetStackHighWaterMark(core::ptr::null_mut())
+                });
+            }
         }
         let wait = if screen.anim().is_some() { Duration::from_millis(ANIM_MS) } else { Duration::from_secs(3600) };
         match rx.recv_timeout(wait) {

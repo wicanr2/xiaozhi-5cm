@@ -1,12 +1,19 @@
 //! 給模型呼叫的本機工具。
 
-use std::sync::{atomic::Ordering::Relaxed, mpsc::Receiver};
+use std::sync::{
+    atomic::Ordering::Relaxed,
+    mpsc::{Receiver, Sender, SyncSender},
+};
 
 use anyhow::Result;
 use esp_idf_svc::sys;
 use log::{info, warn};
 
-use crate::{audio, config, music, realtime::log_heap, realtime::RtSender, web, Shared};
+use crate::{
+    audio, config, music,
+    realtime::{log_heap, AudioChunk, RtSender},
+    voice, web, Shared,
+};
 
 pub fn definitions() -> serde_json::Value {
     serde_json::json!([
@@ -33,7 +40,14 @@ pub fn definitions() -> serde_json::Value {
         {
             "type": "function",
             "name": "sing",
-            "description": "用音樂盒播放兒歌旋律（只有曲調，沒有歌詞）。主人要你唱歌或想聽歌時呼叫，呼叫前先說一句「我來唱某某給你聽」。播完才會回傳結果，再簡短問主人喜不喜歡",
+            "description": "用歌聲清唱。主人要你唱歌時呼叫，song 填歌名或主題（例如：小星星、一首關於月亮的兒歌）。呼叫前先說一句「我來唱某某給你聽」。唱完才回傳結果，再簡短問主人喜不喜歡。失敗時可改用 music_box",
+            "parameters": {"type": "object", "properties": {"song": {"type": "string", "description": "歌名或主題"}},
+                           "required": ["song"]}
+        },
+        {
+            "type": "function",
+            "name": "music_box",
+            "description": "用音樂盒播放兒歌旋律（只有曲調，沒有歌詞）。主人說要聽音樂盒，或 sing 失敗時呼叫。呼叫前先說一句「我用音樂盒放某某給你聽」。播完才回傳結果",
             "parameters": {"type": "object", "properties": {"song": {"type": "string", "enum": music::names()}},
                            "required": ["song"]}
         },
@@ -87,40 +101,83 @@ pub fn reply(sender: &RtSender, call_id: &str, output: &str) -> Result<()> {
     sender.send_text(r#"{"type":"response.create"}"#)
 }
 
-/// 交給常駐查詢執行緒的工作
-pub struct SearchJob {
-    pub sender: RtSender,
-    pub call_id: String,
-    pub arguments: String,
+/// 交給常駐網路執行緒的工作
+pub enum NetJob {
+    /// 網路查詢，查完回填工具結果
+    Search { sender: RtSender, call_id: String, arguments: String },
+    /// gpt-audio 清唱，語音接在對話語音佇列後面，唱完回填工具結果
+    Sing { sender: RtSender, call_id: String, arguments: String, audio: SyncSender<AudioChunk> },
+    /// 待機招呼：gpt-audio 念一句台詞；done 回報有沒有收到語音
+    Say { line: String, audio: SyncSender<AudioChunk>, done: Sender<bool> },
 }
 
-/// 網路查詢要 5 到 10 秒，放在常駐執行緒，查完直接回填。
-/// 不每次查詢都建立執行緒：Rust std 在 ESP-IDF 上每條執行緒結束後約有 200 bytes 不會釋放。
-/// stack 實測最多用約 4.4 KB（含 TLS 握手），配 7 KB。
-pub fn spawn_searcher(jobs: Receiver<SearchJob>) -> Result<()> {
-    std::thread::Builder::new().name("search".into()).stack_size(7 * 1024).spawn(move || {
-        for SearchJob { sender, call_id, arguments } in jobs {
-            let query = serde_json::from_str::<serde_json::Value>(&arguments)
-                .ok()
-                .and_then(|a| a["query"].as_str().map(str::to_string))
-                .unwrap_or_default();
-            log_heap("查詢前");
-            let t0 = std::time::Instant::now();
-            let output = match web::web_search(config::OPENAI_API_KEY, config::SEARCH_MODEL, &query) {
-                Ok(text) => {
-                    info!("查詢完成 {} ms：{text}", t0.elapsed().as_millis());
-                    serde_json::json!({"result": text}).to_string()
+/// 網路查詢與 gpt-audio 都要 TLS 連線、要幾秒到幾十秒，放在常駐執行緒，做完直接回填。
+/// 不每次都建立執行緒：Rust std 在 ESP-IDF 上每條執行緒結束後約有 200 bytes 不會釋放。
+pub fn spawn_net_worker(jobs: Receiver<NetJob>) -> Result<()> {
+    std::thread::Builder::new().name("net".into()).stack_size(7 * 1024).spawn(move || {
+        for job in jobs {
+            match job {
+                NetJob::Search { sender, call_id, arguments } => {
+                    let query = arg_str(&arguments, "query");
+                    log_heap("查詢前");
+                    let t0 = std::time::Instant::now();
+                    let output = match web::web_search(config::OPENAI_API_KEY, config::SEARCH_MODEL, &query) {
+                        Ok(text) => {
+                            info!("查詢完成 {} ms：{text}", t0.elapsed().as_millis());
+                            serde_json::json!({"result": text}).to_string()
+                        }
+                        Err(e) => {
+                            warn!("查詢失敗：{e:?}");
+                            serde_json::json!({"error": "查詢失敗，請跟主人說現在查不到"}).to_string()
+                        }
+                    };
+                    log_heap("查詢後");
+                    let _ = reply(&sender, &call_id, &output);
                 }
-                Err(e) => {
-                    warn!("查詢失敗：{e:?}");
-                    serde_json::json!({"error": "查詢失敗，請跟主人說現在查不到"}).to_string()
+                NetJob::Sing { sender, call_id, arguments, audio } => {
+                    let song = arg_str(&arguments, "song");
+                    log_heap("清唱前");
+                    let t0 = std::time::Instant::now();
+                    let output = match voice::stream(voice::SING_SYSTEM, &format!("請唱：{song}"), &audio) {
+                        Ok(sec) if sec > 1.0 => {
+                            info!("清唱「{song}」{sec:.1} 秒，{} ms", t0.elapsed().as_millis());
+                            serde_json::json!({"ok": true, "sang": song, "seconds": sec as u32}).to_string()
+                        }
+                        Ok(_) => serde_json::json!({"error": "沒有唱出來，可以改用 music_box 播音樂盒"}).to_string(),
+                        Err(e) => {
+                            warn!("清唱失敗：{e:?}");
+                            serde_json::json!({"error": "清唱失敗，可以改用 music_box 播音樂盒"}).to_string()
+                        }
+                    };
+                    drop(audio);
+                    log_heap("清唱後");
+                    let _ = reply(&sender, &call_id, &output);
                 }
-            };
-            log_heap("查詢後");
+                NetJob::Say { line, audio, done } => {
+                    let ok = match voice::stream(voice::SAY_SYSTEM, &voice::say_prompt(&line), &audio) {
+                        Ok(sec) => {
+                            info!("招呼「{line}」{sec:.1} 秒");
+                            sec > 0.5
+                        }
+                        Err(e) => {
+                            warn!("招呼失敗：{e:?}");
+                            false
+                        }
+                    };
+                    drop(audio);
+                    let _ = done.send(ok);
+                }
+            }
             // SAFETY: 查詢目前 task 的 stack 剩餘最小值（bytes）
-            info!("[stack] 查詢執行緒剩餘最少 {} bytes", unsafe { sys::uxTaskGetStackHighWaterMark(core::ptr::null_mut()) });
-            let _ = reply(&sender, &call_id, &output);
+            info!("[stack] 網路執行緒剩餘最少 {} bytes", unsafe { sys::uxTaskGetStackHighWaterMark(core::ptr::null_mut()) });
         }
     })?;
     Ok(())
+}
+
+fn arg_str(arguments: &str, key: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(arguments)
+        .ok()
+        .and_then(|a| a[key].as_str().map(str::to_string))
+        .unwrap_or_default()
 }

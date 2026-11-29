@@ -101,11 +101,11 @@ def architecture():
     b = {}
     b["laptop"] = Box(86, 28, 272, 76, "筆電：開發與管理", "tools/ctl.sh、錄音、序列埠 log", kind="blue")
     b["rtc"] = Box(790, 28, 380, 76, "OpenAI Realtime API", "gpt-realtime-2.1，聲線 marin", kind="pink")
-    b["resp"] = Box(1600, 28, 300, 76, "OpenAI Responses API", "gpt-5.5，web search", kind="pink")
+    b["resp"] = Box(1600, 28, 300, 76, "OpenAI Responses、gpt-audio", "查詢 gpt-5.5、清唱 gpt-audio-1.5", kind="pink")
     y1 = [420, 530, 640, 750, 860, 970]
     col1 = [
         ("ctl", "Wi-Fi 指令介面", "ctl.rs、mDNS liangliang.local", "執行緒 ctl・5 KB", "yellow", "thread"),
-        ("rec", "錄音埠", "record.rs，TCP 9000", "執行緒 record・4 KB", "yellow", "thread"),
+        ("rec", "錄音埠", "record.rs，TCP 9000", "RECORD_PORT=1 才開・4 KB", "gray", "thread"),
         ("wifi", "Wi-Fi 連線", "wifi.rs，清單在 NVS 與 device.env", "開機時挑訊號最強", "yellow", "note"),
         ("log", "紀錄輸出", "EspLogger、log_heap", "序列埠 115200", "yellow", "note"),
         ("hw", "heap 診斷", "heapwalk.rs", "HEAP_WALK=1 才執行", "gray", "note"),
@@ -114,11 +114,11 @@ def architecture():
     for (k, t, s, p, kind, pk), y in zip(col1, y1):
         b[k] = Box(86, y, 272, 100, t, s, pill=p, kind=kind, pill_kind=pk)
     A, B, C, D, E, R = 190, 390, 590, 790, 990, 110
-    b["sm"] = Box(440, B, 270, R, "開機與待機狀態機", "main.rs", "待機、觸發、主動招呼", "主執行緒・8 KB", pill_kind="thread")
+    b["sm"] = Box(440, B, 270, R, "開機與待機狀態機", "main.rs", "待機、觸發、輪替招呼台詞", "主執行緒・5.5 KB", pill_kind="thread")
     b["kws"] = Box(440, C, 270, R, "喚醒詞「你好亮亮」", "kws.rs、xz_kws（TFLite Micro）", "每 100 ms 推論一次",
                    "arena 23 KB，對話前釋放", "purple")
     b["rs"] = Box(440, D, 270, R, "24→16 kHz 重取樣", "resample.rs", "36 階 FIR", "待機或錄音時", "purple")
-    b["mic"] = Box(440, E, 270, R, "麥克風處理", "main.rs spawn_mic", "每 60 ms 讀 1440 點", "執行緒 mic・6 KB",
+    b["mic"] = Box(440, E, 270, R, "麥克風處理", "main.rs spawn_mic", "每 60 ms 讀 1440 點", "執行緒 mic・4.5 KB",
                    "purple", "thread")
     b["rt"] = Box(790, A, 380, R, "Realtime 連線", "realtime.rs", "WebSocket over TLS，語音 delta 邊收邊解碼",
                   "esp_websocket task（C）・8 KB", pill_kind="thread")
@@ -127,10 +127,10 @@ def architecture():
     b["g711"] = Box(790, E, 380, R, "24→8 kHz μ-law", "g711.rs", "[1 2 2 1]/6 低通後取樣", "聆聽中才上傳", "purple")
     b["tools"] = Box(1250, B, 280, R, "本機工具", "tools.rs", "裝置狀態、音量、結束對話", "立即回填")
     b["player"] = Box(1250, C, 280, R, "播放", "player.rs", "提示音與下行語音", "執行緒 player・3 KB", "purple", "thread")
-    b["search"] = Box(1600, A, 300, R, "網路查詢", "web.rs、spawn_searcher", "SSE 串流，回答兩句 80 字內",
-                      "執行緒 search・7 KB", pill_kind="thread")
-    b["music"] = Box(1600, B, 300, R, "音樂盒", "music.rs", "五首兒歌，整數即時合成", "在主執行緒播放")
-    b["ui"] = Box(1600, C, 300, R, "畫面", "ui.rs、display.rs", "中文字形、聆聽與說話動畫", "執行緒 ui・4 KB",
+    b["search"] = Box(1600, A, 300, R, "網路執行緒", "web.rs、voice.rs", "查詢摘要、清唱與招呼台詞（SSE）",
+                      "執行緒 net・7 KB", pill_kind="thread")
+    b["music"] = Box(1600, B, 300, R, "音樂盒", "music.rs", "五首兒歌旋律，整數即時合成", "在主執行緒播放")
+    b["ui"] = Box(1600, C, 300, R, "畫面", "ui.rs、display.rs", "中文字形、聆聽與說話動畫", "執行緒 ui・3 KB",
                   "green", "thread")
     b["drv"] = Box(790, 1180, 740, 100, "音訊驅動", "audio.rs、xz_audio（C）", "", "ES8311 codec，I2S 全雙工 24 kHz")
     b["usb"] = Box(86, 1380, 272, 76, "USB 序列埠", "log 送到筆電", kind="teal")
@@ -163,11 +163,11 @@ def architecture():
         ([(1170, 215), (1225, 215), (1225, 560), (1390, 560), (1390, 590)], [("語音區塊（try_send）", 1310, 552, "middle")]),
         ([(1170, 425), (1250, 425)], [("呼叫", 1212, 417, "middle")]),
         ([(1250, 470), (1170, 470)], [("結果", 1212, 462, "middle")]),
-        ([(1140, 390), (1140, 340), (1650, 340), (1650, 300)], [("SearchJob", 1430, 332, "middle")]),
+        ([(1140, 390), (1140, 340), (1650, 340), (1650, 300)], [("NetJob：查詢、清唱", 1430, 332, "middle")]),
         ([(1700, 190), (1700, 104)], [("HTTPS 請求", 1692, 126, "end")]),
-        ([(1800, 104), (1800, 190)], [("SSE 文字", 1808, 126, "start")]),
-        ([(1600, 275), (1170, 275)], [("查詢結果回填", 1430, 267, "middle")]),
-        ([(1530, 445), (1600, 445)], [("sing", 1565, 437, "middle")]),
+        ([(1800, 104), (1800, 190)], [("SSE 文字或語音", 1808, 126, "start")]),
+        ([(1600, 275), (1170, 275)], [("查詢結果、清唱語音", 1430, 267, "middle")]),
+        ([(1530, 445), (1600, 445)], [("music_box", 1565, 437, "middle")]),
         ([(1900, 445), (1938, 445), (1938, 1230), (1530, 1230)], [("合成 PCM", 1930, 880, "end")]),
         ([(1390, 700), (1390, 1180)], [("24 kHz PCM", 1398, 940, "start")]),
         ([(690, 500), (690, 575), (1300, 575), (1300, 590)], [("Job::Clip（提示音）", 1000, 567, "middle")]),
@@ -208,13 +208,13 @@ def architecture():
 def conversation():
     lanes = [
         ("主人", "", "pink"),
-        ("麥克風執行緒", "mic・6 KB", "purple"),
+        ("麥克風執行緒", "mic・4.5 KB", "purple"),
         ("播放執行緒", "player・3 KB", "purple"),
         ("主執行緒", "狀態機、對話流程", "yellow"),
-        ("查詢執行緒", "search・7 KB", "yellow"),
+        ("網路執行緒", "net・7 KB", "yellow"),
         ("WebSocket task", "esp_websocket（C）", "yellow"),
         ("OpenAI Realtime", "gpt-realtime-2.1", "pink"),
-        ("OpenAI Responses", "gpt-5.5 + web search", "pink"),
+        ("Responses、gpt-audio", "查詢、清唱、台詞", "pink"),
     ]
     X = [120, 365, 610, 860, 1110, 1360, 1620, 1890]
     idx = {name: i for i, (name, _, _) in enumerate(lanes)}
@@ -240,7 +240,7 @@ def conversation():
         ]),
         ("網路查詢", [
             (RT, MAIN, "「我查一下」+ function_call web_search"),
-            (MAIN, S, "SearchJob"),
+            (MAIN, S, "NetJob::Search"),
             (S, RS, "POST /v1/responses（stream，web search）"),
             (RS, S, "output_text.delta，約 6 到 10 秒"),
             (S, RT, "function_call_output + response.create（經 WebSocket）"),
@@ -248,9 +248,12 @@ def conversation():
         ]),
         ("唱歌", [
             (RT, MAIN, "「我來唱小星星給你聽」+ function_call sing"),
-            (MAIN, MAIN, "等這句播完，music::play 合成約 29 秒"),
-            (MAIN, P, "音樂盒旋律（主執行緒直接寫 I2S）"),
-            (MAIN, RT, "function_call_output → 模型問主人喜不喜歡"),
+            (MAIN, S, "NetJob::Sing（帶同一條語音佇列）"),
+            (S, RS, "POST /v1/chat/completions（gpt-audio-1.5，stream）"),
+            (RS, S, "清唱語音串流，約 1 秒後開始"),
+            (S, PL, "邊收邊解碼，接在「我來唱…」後面"),
+            (PL, P, "喇叭播出清唱，約 20 秒"),
+            (S, RT, "function_call_output → 模型問主人喜不喜歡"),
         ]),
         ("結束", [
             (RT, MAIN, "主人道別：function_call end_conversation（或閒置 15 秒）"),

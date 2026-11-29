@@ -9,7 +9,7 @@
 //!   筆電連上錄音埠時另外串流 16 kHz PCM。
 //! - 按鍵（常駐）：BOOT 鍵去彈跳後送出觸發。
 //! - 播放（常駐）：提示音與對話語音寫進 I2S，不呼叫 WebSocket send，避免跟回呼持有的鎖互等。
-//! - 網路查詢（常駐）：呼叫 Responses API，查完回填給 Realtime。
+//! - 網路（常駐）：網路查詢（Responses API）與 gpt-audio 清唱、招呼台詞。
 //! - 畫面（常駐）：切換畫面與動畫。
 //! - 控制（主執行緒）：待機、觸發與對話流程。
 //!
@@ -33,12 +33,13 @@ mod session;
 mod tools;
 mod ui;
 mod web;
+mod voice;
 mod wifi;
 
 use std::{
     sync::{
         atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::Relaxed},
-        mpsc::{channel, Sender},
+        mpsc::{channel, sync_channel, Sender},
         Arc, Mutex,
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -75,8 +76,8 @@ pub struct Shared {
     pub session: Mutex<Option<RtSender>>,
     /// 常駐播放執行緒的工作佇列
     pub player: Sender<player::Job>,
-    /// 常駐網路查詢執行緒的工作佇列
-    pub search: Sender<tools::SearchJob>,
+    /// 常駐網路執行緒（查詢、gpt-audio）的工作佇列
+    pub net: Sender<tools::NetJob>,
     /// 待機中（喚醒詞可用）。對話連線前清掉，讓喚醒詞先釋放記憶體；連線完全關閉後才設回
     pub standby: AtomicBool,
 }
@@ -102,9 +103,11 @@ fn in_active_hours() -> bool {
     local_hour().is_some_and(|h| h >= start && h < end)
 }
 
-enum Trigger {
+pub enum Trigger {
     Button,
     WakeWord,
+    /// 指令介面 greet：立刻做一次待機招呼（測試台詞用）
+    Greet,
 }
 
 fn main() {
@@ -160,7 +163,7 @@ fn run() -> Result<()> {
     log_heap("Wi-Fi 連線後");
 
     let (player_tx, player_rx) = channel();
-    let (search_tx, search_rx) = channel();
+    let (net_tx, net_rx) = channel();
     let shared = Arc::new(Shared {
         speaking: AtomicBool::new(false),
         last_play_ms: AtomicU32::new(0),
@@ -170,11 +173,12 @@ fn run() -> Result<()> {
         session: Mutex::new(None),
         standby: AtomicBool::new(true),
         player: player_tx,
-        search: search_tx,
+        net: net_tx,
     });
     // 播放與查詢都用常駐執行緒，對話中不再建立新執行緒（見 player.rs 的說明）
     player::spawn(player_rx, shared.clone())?;
-    tools::spawn_searcher(search_rx)?;
+    tools::spawn_net_worker(net_rx)?;
+    let (trigger_tx, trigger_rx) = channel::<Trigger>();
     if config::CONTROL_TOKEN.is_empty() {
         warn!("device.env 沒有 CONTROL_TOKEN，Wi-Fi 指令介面不啟動");
     } else {
@@ -184,10 +188,12 @@ fn run() -> Result<()> {
             wifi: wifi.clone(),
             builtin: config::WIFI,
             shared: shared.clone(),
+            ui: ui.clone(),
+            trigger: trigger_tx.clone(),
         })?;
     }
-    let (trigger_tx, trigger_rx) = channel::<Trigger>();
-    let recorder = record::Recorder::spawn()?;
+    // 錄音埠只在收集喚醒詞訓練資料時用（device.env RECORD_PORT=1），平常不佔執行緒與 socket
+    let recorder = if config::RECORD_PORT { record::Recorder::spawn()? } else { record::Recorder::default() };
     spawn_mic(shared.clone(), trigger_tx.clone(), recorder)?;
     spawn_button(peripherals.pins.gpio9, trigger_tx)?;
 
@@ -198,14 +204,18 @@ fn run() -> Result<()> {
     let mut last_heap_log = now_ms();
     let mut walk_at = config::HEAP_WALK.then(|| now_ms().wrapping_add(30_000));
     let mut rounds = 0u32;
+    // 招呼台詞輪流用；開機時從隨機一句開始，重開機不會老是同一句
+    // SAFETY: 純查詢
+    let mut next_line = unsafe { sys::esp_random() } as usize;
     loop {
         ui.show(Screen::Standby);
         // 對話期間累積的按鍵不算
         while trigger_rx.try_recv().is_ok() {}
 
-        let clip = loop {
+        let idle_call = loop {
             match trigger_rx.recv_timeout(Duration::from_secs(1)) {
-                Ok(Trigger::Button) | Ok(Trigger::WakeWord) => break CLIP_WAKE,
+                Ok(Trigger::Button) | Ok(Trigger::WakeWord) => break false,
+                Ok(Trigger::Greet) => break true,
                 Err(_) => {
                     if walk_at.is_some_and(reached) {
                         walk_at = None;
@@ -220,14 +230,19 @@ fn run() -> Result<()> {
                         && in_active_hours()
                     {
                         info!("待機 {} 分鐘，主動招呼", config::IDLE_CALL_MINUTES);
-                        break CLIP_ANYONE;
+                        break true;
                     }
                 }
             }
         };
 
-        // 提示音與連線同時進行：提示音約 1.5 到 3 秒，連線約 3 到 4 秒
-        let _ = shared.player.send(player::Job::Clip(clip));
+        if idle_call {
+            // 招呼台詞要連網合成，念完才連 Realtime，避免兩條 TLS 同時佔記憶體
+            idle_greeting(&shared, &ui, &mut next_line);
+        } else {
+            // 提示音與連線同時進行：提示音約 1.5 到 3 秒，連線約 3 到 4 秒
+            let _ = shared.player.send(player::Job::Clip(CLIP_WAKE));
+        }
         let result = session::run(&shared, &ui);
         if let Err(e) = result {
             warn!("對話失敗：{e:?}");
@@ -242,6 +257,37 @@ fn run() -> Result<()> {
     }
 }
 
+/// 待機招呼：用 gpt-audio 念台詞清單的下一句；連不上網路就播內建的「有人在嗎～我是亮亮」
+fn idle_greeting(shared: &Arc<Shared>, ui: &Ui, next: &mut usize) {
+    let lines = config::IDLE_LINES;
+    if lines.is_empty() {
+        let _ = shared.player.send(player::Job::Clip(CLIP_ANYONE));
+        return;
+    }
+    let line = lines[*next % lines.len()];
+    *next = next.wrapping_add(1);
+    // 先釋放喚醒詞的記憶體給 TLS，也免得喚醒詞聽到自己的聲音
+    shared.standby.store(false, Relaxed);
+    std::thread::sleep(Duration::from_millis(150));
+    ui.show(Screen::Speaking);
+    audio::enable_pa(true);
+    let (audio_tx, audio_rx) = sync_channel(6);
+    let (done_tx, done_rx) = channel();
+    let _ = shared.player.send(player::Job::Stream(audio_rx));
+    let _ = shared.net.send(tools::NetJob::Say { line: line.to_string(), audio: audio_tx, done: done_tx });
+    let ok = done_rx.recv_timeout(Duration::from_secs(30)).unwrap_or(false);
+    // 等播放佇列播完
+    let t0 = now_ms();
+    while now_ms().wrapping_sub(shared.last_play_ms.load(Relaxed)) < 500 && now_ms().wrapping_sub(t0) < 5000 {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if ok {
+        audio::enable_pa(false);
+    } else {
+        let _ = shared.player.send(player::Job::Clip(CLIP_ANYONE));
+    }
+}
+
 fn start_mdns() -> Result<esp_idf_svc::mdns::EspMdns> {
     let mut mdns = esp_idf_svc::mdns::EspMdns::take()?;
     mdns.set_hostname(config::MDNS_HOSTNAME)?;
@@ -252,8 +298,8 @@ fn start_mdns() -> Result<esp_idf_svc::mdns::EspMdns> {
 }
 
 fn spawn_mic(shared: Arc<Shared>, trigger: Sender<Trigger>, recorder: record::Recorder) -> Result<()> {
-    // 喚醒詞模型在這條執行緒初始化與執行。實測 stack 最多用約 2.4 KB（含推論），配 6 KB
-    std::thread::Builder::new().name("mic".into()).stack_size(6 * 1024).spawn(move || {
+    // 喚醒詞模型在這條執行緒初始化與執行。實測 stack 最多用約 2.4 KB（含推論），配 4.5 KB
+    std::thread::Builder::new().name("mic".into()).stack_size(4608).spawn(move || {
         let mut kws = match kws::Kws::new(config::KWS_THRESHOLD) {
             Ok(k) => k,
             Err(e) => {

@@ -105,9 +105,10 @@ fn to_event(raw: RawEvent<'_>) -> Option<Event> {
     })
 }
 
-/// 語音緩衝格數，每格 60 ms（PCM 24 kHz 為 2,880 bytes），共約 0.36 秒；
+/// 語音緩衝格數，每格 60 ms（PCM 24 kHz 為 2,880 bytes），共約 0.24 秒；
+/// gpt-audio 清唱時生產端比播放快，佇列會一直是滿的，每多一格就多佔 2.9 KB；
 /// 滿了就靠 TCP 流量控制，格數多只會多吃記憶體
-const AUDIO_SLOTS: usize = 6;
+const AUDIO_SLOTS: usize = 4;
 /// base64 一次解 3,840 字元 = 2,880 bytes = 60 ms 的 24 kHz 16-bit PCM
 const B64_BLOCK: usize = 3840;
 /// 非語音訊息的重組緩衝初始容量（session.updated、response.done 等，通常數 KB）；
@@ -126,26 +127,29 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 
 /// 語音訊息的串流解碼：從 "delta":" 之後開始收 base64，每滿 3,840 字元（60 ms）解碼送出，
 /// 遇到結尾的引號就停。整則訊息（PCM 一則可達 25 KB）不必先放進記憶體。
-struct AudioStream {
+/// gpt-audio（voice.rs）也用它：`pcm24` 為 true 時一律當 24 kHz PCM，不看 OUTPUT_PCM24 設定。
+pub(crate) struct AudioStream {
     b64: Vec<u8>,
     ended: bool,
+    pcm24: bool,
 }
 
 impl AudioStream {
-    fn new() -> Self {
-        Self { b64: Vec::with_capacity(B64_BLOCK), ended: false }
+    pub(crate) fn new(pcm24: bool) -> Self {
+        Self { b64: Vec::with_capacity(B64_BLOCK), ended: false, pcm24 }
     }
 
-    fn feed(&mut self, data: &[u8], audio_tx: &SyncSender<AudioChunk>) {
+    /// 收 base64；遇到結尾引號就送出剩下的並停止，回傳用掉的 bytes 數（含引號）
+    pub(crate) fn feed(&mut self, data: &[u8], audio_tx: &SyncSender<AudioChunk>) -> Option<usize> {
         if self.ended {
-            return;
+            return None;
         }
-        for &c in data {
+        for (i, &c) in data.iter().enumerate() {
             match c {
                 b'"' => {
                     self.flush(audio_tx);
                     self.ended = true;
-                    return;
+                    return Some(i + 1);
                 }
                 // JSON 可能把 / 寫成 \/
                 b'\\' => {}
@@ -157,9 +161,10 @@ impl AudioStream {
                 }
             }
         }
+        None
     }
 
-    fn finish(&mut self, audio_tx: &SyncSender<AudioChunk>) {
+    pub(crate) fn finish(&mut self, audio_tx: &SyncSender<AudioChunk>) {
         if !self.ended {
             self.flush(audio_tx);
         }
@@ -174,7 +179,7 @@ impl AudioStream {
         match B64.decode_slice(&self.b64, &mut bytes) {
             // 語音緩衝滿時 send 會等待，形成流量控制
             Ok(n) => {
-                send_audio(audio_tx, to_chunk(&bytes[..n]));
+                send_audio(audio_tx, to_chunk(&bytes[..n], self.pcm24));
             }
             Err(e) => error!("語音 base64 解碼失敗：{e}"),
         }
@@ -182,8 +187,8 @@ impl AudioStream {
     }
 }
 
-fn to_chunk(bytes: &[u8]) -> AudioChunk {
-    if crate::config::OUTPUT_PCM24 {
+fn to_chunk(bytes: &[u8], force_pcm24: bool) -> AudioChunk {
+    if force_pcm24 || crate::config::OUTPUT_PCM24 {
         AudioChunk::Pcm24(bytes.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect())
     } else {
         AudioChunk::Ulaw(bytes.to_vec())
@@ -242,6 +247,8 @@ pub struct Realtime {
     pub events: Receiver<Event>,
     /// μ-law 8 kHz 語音，交給播放執行緒
     pub audio: Option<Receiver<AudioChunk>>,
+    /// 同一條語音佇列的送出端：gpt-audio 清唱接在對話語音後面播放（播放執行緒對話中只讀這一條）
+    pub audio_tx: SyncSender<AudioChunk>,
 }
 
 impl Realtime {
@@ -260,7 +267,8 @@ impl Realtime {
             ..Default::default()
         };
 
-        let mut rx_state = RxState { assembling: Vec::with_capacity(ASSEMBLE_CAP), audio: AudioStream::new(), in_audio: false };
+        let mut rx_state = RxState { assembling: Vec::with_capacity(ASSEMBLE_CAP), audio: AudioStream::new(false), in_audio: false };
+        let audio_tx_out = audio_tx.clone();
         let client = EspWebSocketClient::new(&url, &config, Duration::from_secs(15), move |ev| {
             handle_ws_event(ev, &mut rx_state, &tx, &audio_tx);
         })
@@ -269,6 +277,7 @@ impl Realtime {
             sender: RtSender { client: Arc::new(Mutex::new(client)) },
             events: rx,
             audio: Some(audio_rx),
+            audio_tx: audio_tx_out,
         })
     }
 }
@@ -278,7 +287,7 @@ impl Realtime {
 /// 不用會阻塞的 `send`：阻塞時 std 會替這條 C 建立的 task 建立 `Thread` 物件，
 /// task 在連線關閉時刪除，這份物件（約 270 bytes）不會釋放，每次對話累積一次。
 /// `try_send` 加 sleep 只用到 FreeRTOS 的 vTaskDelay。
-fn send_audio(audio_tx: &SyncSender<AudioChunk>, mut chunk: AudioChunk) {
+pub(crate) fn send_audio(audio_tx: &SyncSender<AudioChunk>, mut chunk: AudioChunk) {
     loop {
         match audio_tx.try_send(chunk) {
             Ok(()) => return,
@@ -310,6 +319,8 @@ fn handle_ws_event(
             let _ = tx.send(Event::Connected);
         }
         WebSocketEventType::Disconnected | WebSocketEventType::Closed => {
+            // SAFETY: 查詢目前 task（esp_websocket）的 stack 剩餘最小值（bytes）
+            log::info!("[stack] WebSocket task 剩餘最少 {} bytes", unsafe { sys::uxTaskGetStackHighWaterMark(core::ptr::null_mut()) });
             let _ = tx.send(Event::Disconnected);
         }
         WebSocketEventType::Text(msg) => {
@@ -356,7 +367,7 @@ fn handle_ws_event(
                     for part in raw.delta.as_bytes().chunks(B64_BLOCK) {
                         let mut bytes = [0u8; B64_BLOCK / 4 * 3];
                         if let Ok(n) = B64.decode_slice(part, &mut bytes) {
-                            send_audio(audio_tx, to_chunk(&bytes[..n]));
+                            send_audio(audio_tx, to_chunk(&bytes[..n], false));
                         }
                     }
                 }

@@ -11,10 +11,10 @@
 | 喚醒詞「你好亮亮」 | 自訓 int8 模型（22 KB），TensorFlow Lite Micro 在裝置上每 100 ms 推論一次 |
 | 語音對話 | OpenAI Realtime `gpt-realtime-2.1`，聲線 `marin`。上傳 8 kHz μ-law，下行 24 kHz PCM |
 | 網路查詢 | 模型呼叫 `web_search` 工具時，裝置另外呼叫 Responses API（`gpt-5.5` 加 web search），約 6 到 10 秒 |
-| 唱歌 | 音樂盒版的公版兒歌：小星星、兩隻老虎、生日快樂、小蜜蜂、瑪莉有隻小綿羊。旋律在裝置上即時合成，只有曲調 |
+| 唱歌 | 清唱：說「唱某某歌」，裝置呼叫 `gpt-audio-1.5` 串流清唱，約 1 秒後開始。音樂盒：五首公版兒歌（小星星、兩隻老虎、生日快樂、小蜜蜂、瑪莉有隻小綿羊），旋律在裝置上即時合成，只有曲調 |
 | 裝置工具 | 查詢 Wi-Fi 與音量、調整音量、主人道別時結束對話 |
 | 螢幕 | 128×64 單色 OLED。左邊全家福，右邊中文狀態；聆聽時有耳朵動畫，說話時有嘴巴動畫 |
-| 提示音 | 開機歡迎音、喚醒回應；待機太久會主動說「有人在嗎～我是亮亮」 |
+| 提示音與招呼 | 開機歡迎音、喚醒回應。待機太久會主動招呼，台詞依 `firmware/idle_lines.txt` 輪流，由 `gpt-audio-1.5` 念出；連不上網路時播內建的「有人在嗎～我是亮亮」 |
 | Wi-Fi | `device.env` 最多三組，另可從筆電用指令介面新增三組，開機時連訊號最強的一組 |
 | 指令介面 | TCP 9001 一行一個 JSON，mDNS 名稱 `liangliang.local`，查狀態與管理 Wi-Fi |
 
@@ -30,11 +30,11 @@
 |---|---|
 | 控制（主執行緒） | 待機、觸發、對話流程與狀態切換 |
 | 麥克風 | 每 60 ms 讀一次。待機時做喚醒詞偵測，對話聆聽中上傳語音 |
-| 播放 | 把喚醒提示音與下行語音寫進 I2S |
+| 播放 | 把提示音、下行語音與清唱寫進 I2S |
 | 畫面 | 切換畫面，聆聽與說話時每 220 ms 換一張動畫 |
-| 網路查詢 | 呼叫 Responses API，結果回填給 Realtime |
+| 網路 | 網路查詢（Responses API）與 gpt-audio（清唱、招呼台詞），結果回填給 Realtime |
 | Wi-Fi 指令介面 | TCP 9001，一次服務一個連線 |
-| 錄音埠 | TCP 9000，筆電連上時串流 16 kHz PCM |
+| 錄音埠 | TCP 9000，筆電連上時串流 16 kHz PCM；`RECORD_PORT=1` 才建立 |
 
 C3 沒有 PSRAM，連上 Wi-Fi 後可用 heap 約 200 KB，TLS 連線與喚醒詞模型會搶這塊記憶體。所以對話開始前會先釋放喚醒詞模型的記憶體，對話結束後再配置回來。下行語音也是一邊收一邊解碼，不整則存下來。細節見 [docs/05-rust-plan.md](docs/05-rust-plan.md)。
 
@@ -51,7 +51,8 @@ C3 沒有 PSRAM，連上 Wi-Fi 後可用 heap 約 200 KB，TLS 連線與喚醒�
 | 喚醒到連上 OpenAI | 約 3.5 秒，期間播放喚醒提示音 | 序列埠 log「OpenAI 就緒」 |
 | 講完話到第一段語音 | 約 0.4 到 0.6 秒 | [docs/04](docs/04-native-openai.md) |
 | 網路查詢 | 6 到 10 秒 | 端對端測試 |
-| 對話中最低 free heap | 約 40 KB | 端對端測試 |
+| 對話中最低 free heap | 約 40 KB；清唱時兩條 TLS 連線同時開，約 31 KB | 端對端測試 |
+| 清唱 | 約 1 秒開始出聲，一段 18 到 21 秒 | 端對端測試 |
 | 連續對話的 heap | 每輪結束時相差 ±150 bytes 內，沒有累積 | 端對端測試，見 docs/05 |
 
 ## 使用步驟
@@ -83,6 +84,8 @@ chmod 600 device.env
 | `WIFI_1_*` 到 `WIFI_3_*` | 最多三組 Wi-Fi。SSID 前後有空白要照實填，整個值用雙引號包起來 |
 | `IDLE_CALL_MINUTES`、`ACTIVE_HOURS` | 待機多久主動招呼（0 = 關閉），以及允許招呼的時段（台灣時間） |
 | `KWS_THRESHOLD` | 喚醒詞門檻 0 到 255，預設 204。越低越容易叫醒，也越容易誤觸發 |
+| `GPT_AUDIO_MODEL` | 清唱與招呼台詞用的模型，預設 `gpt-audio-1.5` |
+| `RECORD_PORT` | `1` 開啟錄音埠（TCP 9000），收集喚醒詞樣本時才開，預設關閉省記憶體 |
 | `CONTROL_TOKEN`、`MDNS_HOSTNAME` | Wi-Fi 指令介面的 token（空的就不啟動）與 mDNS 名稱，預設 `liangliang` |
 
 給模型的指示放在 `firmware/instructions.txt`，編譯時一起寫進韌體。
@@ -131,19 +134,22 @@ tools/ctl.sh wifi scan               # 附近的 AP
 tools/ctl.sh wifi add "新的 SSID"     # 密碼先找 device.env 同名的 WIFI_n，找不到會提示輸入
 tools/ctl.sh wifi list
 tools/ctl.sh wifi apply              # 重新開機，挑訊號最強的一組連線
+tools/ctl.sh greet                   # 立刻念一句招呼台詞（測試用）
 ```
 
 裝置找不到 `liangliang.local` 時，加 `--host <IP>`。`device.env` 的三組一直保留當備援，新增的清單存在裝置上，最多三組。
 
 ## 螢幕
 
-| 狀態 | 畫面 |
-|---|---|
-| 開機、連 Wi-Fi、連線中 | 太陽圖示加中文狀態 |
-| 待機 | 左邊全家福，右邊「亮亮」與「待機中」 |
-| 聆聽中 | 右邊耳朵動畫，聲波一道道傳進耳朵 |
-| 說話中、查詢中 | 右邊嘴巴開合，聲波往外傳 |
-| 唱歌中 | 右邊音符上下跳動 |
+左半邊是全家福，截圖裡換成「全家福 不公開」的框；右半邊是動畫與中文狀態。
+
+| 待機 | 聆聽中 | 說話中 |
+|---|---|---|
+| <img src="docs/img/screens/standby.png" width="280" alt="待機：右邊放大的「亮亮」與「待機中」"> | <img src="docs/img/screens/listening.gif" width="280" alt="聆聽中：耳朵，聲波一道道傳進耳朵"> | <img src="docs/img/screens/speaking.gif" width="280" alt="說話中：嘴巴開合，聲波往外傳"> |
+| **唱歌中** | **查詢中** | **連線中** |
+| <img src="docs/img/screens/singing.gif" width="280" alt="唱歌中：音符上下跳動"> | <img src="docs/img/screens/searching.gif" width="280" alt="查詢中：嘴巴動畫"> | <img src="docs/img/screens/connecting.png" width="280" alt="連線中：太陽圖示"> |
+
+截圖由裝置的畫面緩衝直接讀回：指令介面的 `screen.dump` 傳回最後一次送上螢幕的 1 KB 點陣，`tools/screenshot.sh <輸出目錄>` 依序切換各畫面、存成 PNG 與 GIF，再切回待機。全家福預設遮掉，加 `--keep-photo` 才保留，那種截圖不要上傳。
 
 中文字型是 [Fusion Pixel Font](https://github.com/TakWolf/fusion-pixel-font) 12px 等寬台灣字形。`tools/scripts/make_oled_ui.py` 在編譯時只把 `rust/src/ui.rs` 字串裡用到的字轉成點陣，連同動畫一起放進韌體，字形表約 3.6 KB。
 
@@ -156,7 +162,7 @@ tools/ctl.sh wifi apply              # 重新開機，挑訊號最強的一組�
 - 模型：`rust/assets/kws/nihao_liangliang.tflite`，評估指標在同目錄的 `.json`
 - 訓練：`tools/kws/`，包含合成語音、切段、從機器人麥克風錄音、訓練與量化
 
-第一版用 22 種合成聲線加 1 位家人的錄音訓練，一般語音誤喚醒約每小時 1.8 次。做法與數字見 [docs/06-wake-word-plan.md](docs/06-wake-word-plan.md)。家人的錄音放 `assets/private/kws/`，不進版控。
+從機器人麥克風錄音要先在 `device.env` 設 `RECORD_PORT=1` 重新燒錄。第一版用 22 種合成聲線加 1 位家人的錄音訓練，一般語音誤喚醒約每小時 1.8 次。做法與數字見 [docs/06-wake-word-plan.md](docs/06-wake-word-plan.md)。家人的錄音放 `assets/private/kws/`，不進版控。
 
 ## 測試工具
 
@@ -166,7 +172,8 @@ tools/ctl.sh wifi apply              # 重新開機，挑訊號最強的一組�
 | `tools/realtime/e2e_speaker.py` | 用筆電喇叭播喚醒詞、問題和「拜拜」給亮亮聽，從序列埠 log 檢查每一輪是否完成 |
 | `tools/realtime/rt_probe.py` | 在主機上模擬裝置連 Realtime，量測延遲與訊息大小 |
 | `tools/realtime/web_search_probe.py` | 量測網路查詢的耗時與回應大小 |
-| `tools/realtime/sing_probe.py` | 用文字請模型唱歌，存下語音並估計音高起伏 |
+| `tools/realtime/sing_probe.py`、`sing_compare.py` | 用文字請各模型唱歌，存下語音並估計音高起伏 |
+| `tools/screenshot.sh` | 從裝置讀回螢幕畫面，存成 PNG 與 GIF，全家福預設遮掉 |
 | `tools/realtime/make_clip.py` | 用 OpenAI TTS 產生提示音 |
 | `tools/scripts/heapwalk_diff.py` | `HEAP_WALK=1` 時比對序列埠印出的 heap 區塊，找洩漏 |
 
@@ -189,7 +196,8 @@ tools/ctl.sh wifi apply              # 重新開機，挑訊號最強的一組�
 - Wi-Fi 指令介面的密碼在區網內不加密傳送，請在可信任的網路使用。
 - 分割表只有一個 factory 分割區（約 2.9 MB），不支援 OTA，更新韌體要接 USB。
 - 板子上沒有 BOOT 鍵，只有電源開關，要開始對話只能說喚醒詞。韌體仍保留 GPIO9 按鍵的處理。
-- OpenAI 的語音模型多半會拒絕唱歌（實測 7 次只唱 1 次），所以唱歌改由裝置播音樂盒旋律。要加歌，在 `rust/src/music.rs` 用簡譜字串新增。
+- Realtime 模型多半拒唱（`gpt-realtime-2.1` 實測 7 次只唱 1 次），所以清唱改由 `gpt-audio-1.5` 負責。有版權的流行歌，模型可能拒唱或只唱一段，旋律也不一定跟原曲相同。
+- 音樂盒要加歌，在 `rust/src/music.rs` 用簡譜字串新增。
 
 ## 舊架構
 

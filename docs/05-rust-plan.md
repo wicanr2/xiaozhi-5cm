@@ -228,3 +228,42 @@ stack 實測：
 6 輪對話（都有網路查詢）的對話結束 free heap 為 125,480、125,288、125,216、125,308、125,324、125,180 bytes，heap walk 比對沒有跨輪留下的新區塊。縮小 stack 後再跑 4 輪（含唱歌），對話結束 free heap 為 135,732、135,336、135,308、135,612 bytes，對話中最低 48.0 KB（修正前 41 到 47 KB）。
 
 網路查詢的結果另外會去掉 markdown 連結：模型偶爾仍會附上 `([來源](網址))`，念出來是一串網址。
+
+## 清唱、招呼台詞與截圖（2026-11-29）
+
+### 哪個模型會唱
+
+用文字請各模型唱〈小星星〉等公版兒歌（`tools/realtime/sing_probe.py`、`sing_compare.py`），以音高穩定比例（相鄰 40 ms 差小於 0.5 半音）判斷，念的約 20% 到 30%：
+
+| 模型 | API | 結果 |
+|---|---|---|
+| `gpt-audio-1.5` | Chat Completions | 4/4 都唱，穩定比例 59% 到 75% |
+| `gpt-audio` | Chat Completions | 4/4 都唱，56% 到 74% |
+| `gpt-audio-mini` | Chat Completions | 用念的，30% |
+| `gpt-4o-mini-tts` | TTS | 有抑揚、不算唱，41% |
+| `gpt-realtime-2.1` | Realtime | 7 次只唱 1 次 |
+| `gpt-realtime-2`、`1.5`、`mini`、`2.1-mini` | Realtime | 多半拒唱或只唱一兩句 |
+
+OpenAI 目前沒有音樂生成模型。
+
+### 做法
+
+| 項目 | 做法 |
+|---|---|
+| 清唱 | Realtime 模型先說「我來唱…」再呼叫 `sing`。網路執行緒呼叫 `gpt-audio-1.5`（`stream: true`、`pcm16`），語音接在同一條播放佇列；唱完回填工具結果，模型接著問主人喜不喜歡。失敗時模型可改用 `music_box` |
+| 串流解析 | 一個 SSE 事件可長達 39 KB（base64 語音），不按行讀：在位元組流裡找 `"data":"`，交給 `AudioStream` 邊收邊解碼（`rust/src/voice.rs`） |
+| 招呼台詞 | `firmware/idle_lines.txt` 一行一句，編進韌體，開機從隨機一句開始依序輪流。念之前先釋放喚醒詞記憶體，念完才連 Realtime，避免兩條 TLS 同時建立；連不上網路就播內建提示音 |
+| 照稿念 | 直接把台詞給 `gpt-audio-1.5` 時，問句會被當成問題回答（2 次都是）。改成「請念出引號裡的台詞，不要回答它：「…」」後 8/8 一字不差 |
+| 截圖 | `display.rs` 每次送出畫面時留一份 1 KB 快照，指令介面 `screen.dump` 以 base64 傳回，`screen.show` 切換畫面；`tools/screenshot.sh` 轉成 PNG 與 GIF，全家福預設遮掉 |
+
+### 記憶體
+
+第一次清唱失敗：`Dynamic Impl: alloc(16749 bytes) failed`。mbedTLS 動態緩衝要為 gpt-audio 的 TLS 記錄配置約 16.7 KB 連續記憶體，而 Realtime 連線同時開著，heap 最低掉到 8.5 KB。這次沒有當機，清唱回報失敗、模型照常回話。
+
+| 調整 | 省下 |
+|---|---|
+| 語音佇列 6 格改 4 格：清唱時生產端比播放快，佇列一直是滿的，每格 2.9 KB | 約 5.8 KB |
+| 錄音埠改成 `RECORD_PORT=1` 才建立 | 4 KB stack 與 socket |
+| 依實測縮小 stack：主執行緒 8 → 5.5 KB、麥克風 6 → 4.5 KB、畫面 4 → 3 KB、網路 8 → 7 KB | 約 6 KB |
+
+調整後的 stack 剩餘（實測）：主執行緒 2.8 KB、網路 2.0 KB、麥克風 2.2 KB、畫面 1.9 KB、指令 2.3 KB、播放 2.0 KB、WebSocket task 1.2 KB（8 KB，未調整）。清唱〈小星星〉17.8 秒，heap 最低 31.3 KB；招呼台詞 2.9 到 3.6 秒。

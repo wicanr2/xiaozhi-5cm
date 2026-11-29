@@ -8,6 +8,8 @@
   wifi remove <SSID>     刪除一組
   wifi apply             重新開機，用新清單連線
   reboot                 重新開機
+  greet                  立刻做一次待機招呼（測試台詞），對話中不做
+  screen show <名稱>     切換畫面：standby、listening、speaking、searching、singing、connecting、wifi、hello、error
 
 token 與預設主機名稱讀 device.env 的 CONTROL_TOKEN、MDNS_HOSTNAME。
 主機名稱以 .local 結尾時，自己送 mDNS 查詢（224.0.0.251:5353）取得 IP。
@@ -104,6 +106,10 @@ def main():
         req = {"cmd": "status"}
     elif words == ["reboot"]:
         req = {"cmd": "reboot"}
+    elif words == ["greet"]:
+        req = {"cmd": "greet"}
+    elif words[:2] == ["screen", "show"] and len(words) == 3:
+        req = {"cmd": "screen.show", "name": words[2]}
     elif words[:1] == ["wifi"] and len(words) >= 2:
         sub = words[1]
         if sub in ("list", "scan", "apply") and len(words) == 2:
@@ -130,4 +136,5 @@ def main():
     sys.exit(0 if r.get("ok") else 1)
 
 
-main()
+if __name__ == "__main__":
+    main()

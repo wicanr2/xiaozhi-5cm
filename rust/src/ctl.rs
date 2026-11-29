@@ -23,7 +23,14 @@ use log::{info, warn};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::{now_ms, tools, wifi::Network, Shared};
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+
+use crate::{
+    display, now_ms, tools,
+    ui::{Screen, Ui},
+    wifi::Network,
+    Shared,
+};
 
 pub const PORT: u16 = 9001;
 const MAX_SAVED: usize = 3;
@@ -79,6 +86,8 @@ pub struct Ctl {
     pub wifi: Arc<Mutex<BlockingWifi<EspWifi<'static>>>>,
     pub builtin: &'static [(&'static str, &'static str)],
     pub shared: Arc<Shared>,
+    pub ui: Ui,
+    pub trigger: std::sync::mpsc::Sender<crate::Trigger>,
 }
 
 pub fn spawn(mut ctl: Ctl) -> Result<()> {
@@ -89,6 +98,8 @@ pub fn spawn(mut ctl: Ctl) -> Result<()> {
             if let Err(e) = ctl.serve(stream) {
                 warn!("指令連線結束：{e}");
             }
+            // SAFETY: 查詢目前 task 的 stack 剩餘最小值（bytes）
+            info!("[stack] 指令執行緒剩餘最少 {} bytes", unsafe { sys::uxTaskGetStackHighWaterMark(core::ptr::null_mut()) });
         }
     })?;
     info!("Wi-Fi 指令介面在 TCP {PORT} 埠等待");
@@ -204,6 +215,26 @@ impl Ctl {
                 aps.sort_by_key(|a| std::cmp::Reverse(a.1));
                 aps.dedup_by(|a, b| a.0 == b.0);
                 json!({"ok": true, "aps": aps.iter().map(|(s, r, c)| json!({"ssid": s, "rssi": r, "channel": c})).collect::<Vec<_>>()})
+            }
+            // 截圖：最後一次送上螢幕的 1 KB 畫面（頁面排列：第 p 頁第 x 欄一個 byte，bit n 是 y = p*8+n）
+            "screen.dump" => {
+                let fb = *display::SNAPSHOT.lock().unwrap();
+                json!({"ok": true, "width": display::WIDTH, "height": display::HEIGHT, "layout": "ssd1306-page", "fb": B64.encode(fb)})
+            }
+            // 截圖用：切到指定畫面（待機時用，對話中會被對話流程蓋掉）
+            "screen.show" => {
+                let name = req["name"].as_str().unwrap_or("");
+                let Some(screen) = Screen::from_name(name) else { bail!("不認得的畫面 {name}") };
+                self.ui.show(screen);
+                json!({"ok": true})
+            }
+            // 立刻做一次待機招呼（測試台詞）；對話中不做
+            "greet" => {
+                if !self.shared.standby.load(Relaxed) {
+                    bail!("對話中，稍後再試");
+                }
+                let _ = self.trigger.send(crate::Trigger::Greet);
+                json!({"ok": true})
             }
             // 新清單在開機時才生效：重新開機時會掃描並挑訊號最強的一組
             "wifi.apply" | "reboot" => json!({"ok": true, "reboot": true}),

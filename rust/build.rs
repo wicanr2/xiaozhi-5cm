@@ -30,8 +30,10 @@ fn main() {
     let root = PathBuf::from(env::var("XZ5CM_ROOT").unwrap_or_else(|_| "..".into()));
     let env_path = root.join("device.env");
     let instr_path = root.join("firmware/instructions.txt");
+    let lines_path = root.join("firmware/idle_lines.txt");
     println!("cargo:rerun-if-changed={}", env_path.display());
     println!("cargo:rerun-if-changed={}", instr_path.display());
+    println!("cargo:rerun-if-changed={}", lines_path.display());
     println!("cargo:rerun-if-env-changed=XZ5CM_ROOT");
 
     let text = fs::read_to_string(&env_path)
@@ -74,12 +76,26 @@ fn main() {
     out += &format!("pub const KWS_THRESHOLD: u8 = {kws_threshold};\n");
     // 診斷：每次對話結束後列出 heap 區塊（tools/scripts/heapwalk_diff.py 比對）
     let heap_walk = get("HEAP_WALK") == "1";
+    // 錄音埠（TCP 9000）：收集喚醒詞真人樣本時才開
+    let record_port = get("RECORD_PORT") == "1";
+    out += &format!("pub const RECORD_PORT: bool = {record_port};\n");
     out += &format!("pub const HEAP_WALK: bool = {heap_walk};\n");
     // Wi-Fi 指令介面的 token（空的就不啟動）與 mDNS 名稱
     let token = get("CONTROL_TOKEN");
     let hostname = Some(get("MDNS_HOSTNAME")).filter(|s| !s.is_empty()).unwrap_or("liangliang".into());
     out += &format!("pub const CONTROL_TOKEN: &str = {token:?};\n");
     out += &format!("pub const MDNS_HOSTNAME: &str = {hostname:?};\n");
+    // gpt-audio：清唱與待機招呼台詞（firmware/idle_lines.txt 一行一句，# 開頭是註解）
+    let audio_model = Some(get("GPT_AUDIO_MODEL")).filter(|s| !s.is_empty()).unwrap_or("gpt-audio-1.5".into());
+    out += &format!("pub const GPT_AUDIO_MODEL: &str = {audio_model:?};\n");
+    let lines: Vec<String> = fs::read_to_string(&lines_path)
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(String::from)
+        .collect();
+    out += &format!("pub const IDLE_LINES: &[&str] = &{lines:?};\n");
     out += "pub const WIFI: &[(&str, &str)] = &[\n";
     for (s, p) in &wifi {
         out += &format!("    ({s:?}, {p:?}),\n");

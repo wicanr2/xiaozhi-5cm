@@ -8,6 +8,9 @@ use esp_idf_svc::sys;
 pub const WIDTH: usize = 128;
 pub const HEIGHT: usize = 64;
 
+/// 最後一次送上螢幕的畫面（頁面排列，同 Display::fb），給指令介面 screen.dump 截圖
+pub static SNAPSHOT: std::sync::Mutex<[u8; WIDTH * HEIGHT / 8]> = std::sync::Mutex::new([0; WIDTH * HEIGHT / 8]);
+
 pub struct Display {
     dev: sys::i2c_master_dev_handle_t,
     /// 頁面排列：第 page 頁、第 x 欄是一個 byte，bit n 對應 y = page*8+n，1 = 點亮
@@ -71,8 +74,11 @@ impl Display {
         self.fb.fill(0);
     }
 
-    /// 送出整張畫面（1 KB）
+    /// 送出整張畫面（1 KB），同時留一份給指令介面截圖
     pub fn flush(&mut self) -> Result<()> {
+        if let Ok(mut snap) = SNAPSHOT.lock() {
+            snap.copy_from_slice(&self.fb[..]);
+        }
         self.command(&[0x21, 0, (WIDTH - 1) as u8])?;
         self.command(&[0x22, 0, (HEIGHT / 8 - 1) as u8])?;
         let mut buf = [0u8; 1 + 128];
