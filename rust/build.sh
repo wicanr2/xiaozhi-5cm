@@ -19,6 +19,11 @@ img() {
 }
 img /a/oled/sun-icon.png sun 32 32 /out/sun.c /out/sun.png --mode threshold --threshold 128 --invert --contrast 1.0 --raw /out/sun.raw
 rm -f target/generated/family.raw target/generated/kws.tflite
+# 中文字形（只收錄 src/ui.rs 字串裡的字）與聆聽、說話動畫
+timeout 120 docker run --rm --network none --user "$(id -u):$(id -g)" \
+  --memory 512m --cpus 1 --pids-limit 64 --log-opt max-size=10m --log-opt max-file=3 \
+  -v "$(cd .. && pwd)/tools/scripts":/s:ro -v "$PWD/src":/src:ro -v "$PWD/target/generated":/out \
+  xz5cm-fontgen:1 python -I /s/make_oled_ui.py --font /opt/fusion-pixel-12px-monospaced-zh_tw.otf --text /src/ui.rs --out /out
 # 喚醒詞模型「你好亮亮」（tools/kws/train 產出，放 assets/kws/ 隨 repo 發布）
 if [[ -f assets/kws/nihao_liangliang.tflite ]]; then
   cp assets/kws/nihao_liangliang.tflite target/generated/kws.tflite

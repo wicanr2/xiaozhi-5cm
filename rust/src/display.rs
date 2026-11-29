@@ -11,7 +11,8 @@ pub const HEIGHT: usize = 64;
 pub struct Display {
     dev: sys::i2c_master_dev_handle_t,
     /// 頁面排列：第 page 頁、第 x 欄是一個 byte，bit n 對應 y = page*8+n，1 = 點亮
-    fb: [u8; WIDTH * HEIGHT / 8],
+    /// 放在 heap：Display 會整個移進畫面執行緒，避免在 stack 上複製 1 KB
+    fb: Box<[u8; WIDTH * HEIGHT / 8]>,
 }
 
 // SAFETY: i2c_master 驅動在匯流排層級加鎖，handle 可跨執行緒使用
@@ -36,7 +37,7 @@ impl Display {
         if err != 0 {
             bail!("SSD1306 加入 I2C 失敗：{err}");
         }
-        let mut d = Self { dev, fb: [0; WIDTH * HEIGHT / 8] };
+        let mut d = Self { dev, fb: Box::new([0; WIDTH * HEIGHT / 8]) };
         d.command(&[0xA8, (HEIGHT - 1) as u8])?; // multiplex
         d.command(&[0xDA, 0x12])?; // COM pins（64 行）
         d.command(&[0xAE])?; // 關顯示
@@ -105,6 +106,30 @@ impl Display {
             for x in 0..w {
                 let on = raw[y * stride + x / 8] & (0x80 >> (x % 8)) != 0;
                 self.set(x0 + x, y0 + y, on);
+            }
+        }
+    }
+}
+
+impl Display {
+    /// 只點亮 1 的點（不清掉背景），scale 倍放大。raw 逐列打包、每列 stride bytes、MSB 在左
+    pub fn blit(&mut self, x0: i32, y0: i32, w: usize, h: usize, stride: usize, raw: &[u8], scale: i32) {
+        if raw.len() < stride * h {
+            return;
+        }
+        for y in 0..h {
+            for x in 0..w {
+                if raw[y * stride + x / 8] & (0x80 >> (x % 8)) == 0 {
+                    continue;
+                }
+                for dy in 0..scale {
+                    for dx in 0..scale {
+                        let (px, py) = (x0 + x as i32 * scale + dx, y0 + y as i32 * scale + dy);
+                        if px >= 0 && py >= 0 {
+                            self.set(px as usize, py as usize, true);
+                        }
+                    }
+                }
             }
         }
     }

@@ -10,11 +10,10 @@ use log::{info, warn};
 
 use crate::{
     audio, config,
-    display::Display,
     g711, now_ms,
     realtime::{self, log_heap, AudioChunk, Event, Realtime},
     tools,
-    ui::{self, Screen},
+    ui::{Screen, Ui},
     Shared,
 };
 
@@ -34,18 +33,18 @@ pub enum EndReason {
     Disconnected,
 }
 
-pub fn run(shared: &Arc<Shared>, screen: &mut Option<Display>) -> Result<EndReason> {
-    ui::draw(screen, Screen::Sun("connecting"));
+pub fn run(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
+    ui.show(Screen::Connecting);
     // 請麥克風執行緒先釋放喚醒詞的記憶體（它每 60 ms 檢查一次）
     shared.standby.store(false, Relaxed);
     std::thread::sleep(Duration::from_millis(150));
-    let result = converse(shared, screen);
+    let result = converse(shared, ui);
     // 連線已全部釋放，喚醒詞可以重新配置
     shared.standby.store(true, Relaxed);
     result
 }
 
-fn converse(shared: &Arc<Shared>, screen: &mut Option<Display>) -> Result<EndReason> {
+fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
     let t0 = Instant::now();
     let mut rt = Realtime::connect(config::OPENAI_API_KEY, config::OPENAI_MODEL)?;
     wait_for(&rt, |e| matches!(e, Event::Connected), Duration::from_secs(15))?;
@@ -58,7 +57,7 @@ fn converse(shared: &Arc<Shared>, screen: &mut Option<Display>) -> Result<EndRea
     spawn_player(rt.audio.take().expect("audio channel"), shared.clone())?;
     shared.mic_resume_ms.store(now_ms().wrapping_add(300), Relaxed);
     *shared.session.lock().unwrap() = Some(sender.clone());
-    ui::draw(screen, Screen::Frame("listening"));
+    ui.show(Screen::Listening);
 
     let mut sentence = String::new();
     let mut tool_pending = false;
@@ -73,8 +72,9 @@ fn converse(shared: &Arc<Shared>, screen: &mut Option<Display>) -> Result<EndRea
                 if !shared.speaking.swap(true, Relaxed) {
                     speaking_since = now_ms();
                     audio::enable_pa(true);
-                    ui::draw(screen, Screen::Sun("speaking"));
                 }
+                // 查詢結果回來後的回覆也要從「查詢中」切回「說話中」
+                ui.show(Screen::Speaking);
                 response_done = false;
             }
             Ok(Event::UserTranscript(t)) => info!(">> {t}"),
@@ -89,6 +89,7 @@ fn converse(shared: &Arc<Shared>, screen: &mut Option<Display>) -> Result<EndRea
                 info!("工具 {name} {arguments}");
                 tool_pending = true;
                 if name == "web_search" {
+                    ui.show(Screen::Searching);
                     tools::spawn_web_search(sender.clone(), call_id, arguments)?;
                 } else {
                     goodbye |= name == "end_conversation";
@@ -131,7 +132,7 @@ fn converse(shared: &Arc<Shared>, screen: &mut Option<Display>) -> Result<EndRea
             shared.mic_resume_ms.store(now_ms().wrapping_add(ECHO_GUARD_MS), Relaxed);
             let _ = sender.send_text(r#"{"type":"input_audio_buffer.clear"}"#);
             last_activity = now_ms();
-            ui::draw(screen, Screen::Frame("listening"));
+            ui.show(Screen::Listening);
         }
         // 保險：說話狀態卡住（收不到 response.done 也沒有語音）就強制恢復
         if shared.speaking.load(Relaxed)

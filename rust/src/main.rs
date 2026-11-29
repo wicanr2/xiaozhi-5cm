@@ -49,7 +49,7 @@ use esp_idf_svc::{
 };
 use log::{error, info, warn};
 use realtime::{log_heap, RtSender};
-use ui::Screen;
+use ui::{Screen, Ui};
 
 static CLIP_WELCOME: &[u8] = include_bytes!("../assets/clips/welcome.pcm");
 static CLIP_ANYONE: &[u8] = include_bytes!("../assets/clips/anyone.pcm");
@@ -115,21 +115,22 @@ fn run() -> Result<()> {
     let nvs = EspDefaultNvsPartition::take()?;
 
     audio::init(70, 30.0)?;
-    let mut screen = match display::Display::new(0xCF) {
+    let display = match display::Display::new(0xCF) {
         Ok(d) => Some(d),
         Err(e) => {
             warn!("螢幕初始化失敗：{e}");
             None
         }
     };
-    ui::draw(&mut screen, Screen::Sun("hello"));
+    let ui = Ui::spawn(display)?;
+    ui.show(Screen::Hello);
     audio::play_clip(CLIP_WELCOME);
 
     let networks: Vec<_> = config::WIFI
         .iter()
         .map(|(s, p)| wifi::Network { ssid: s.to_string(), password: p.to_string() })
         .collect();
-    ui::draw(&mut screen, Screen::Sun("Wi-Fi"));
+    ui.show(Screen::Wifi);
     let wifi = wifi::connect(peripherals.modem, sysloop, nvs, &networks)?;
     let ssid = match wifi.wifi().get_configuration()? {
         esp_idf_svc::wifi::Configuration::Client(c) => c.ssid.to_string(),
@@ -155,7 +156,7 @@ fn run() -> Result<()> {
     let idle_call_ms = config::IDLE_CALL_MINUTES * 60_000;
     let mut last_conversation = now_ms();
     loop {
-        ui::draw(&mut screen, Screen::Frame("standby"));
+        ui.show(Screen::Standby);
         // 對話期間累積的按鍵不算
         while trigger_rx.try_recv().is_ok() {}
 
@@ -176,11 +177,11 @@ fn run() -> Result<()> {
 
         // 提示音與連線同時進行：提示音約 1.5 到 3 秒，連線約 3 到 4 秒
         let player = std::thread::Builder::new().stack_size(3072).spawn(move || audio::play_clip(clip))?;
-        let result = session::run(&shared, &mut screen);
+        let result = session::run(&shared, &ui);
         let _ = player.join();
         if let Err(e) = result {
             warn!("對話失敗：{e:?}");
-            ui::draw(&mut screen, Screen::Sun("error"));
+            ui.show(Screen::Error);
             std::thread::sleep(Duration::from_secs(2));
         }
         last_conversation = now_ms();

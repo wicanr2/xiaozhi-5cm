@@ -1,107 +1,92 @@
 # xiaozhi-5cm
 
-一台 5 公分大小的 ESP32-C3 語音機器人，原本跑開源的 [xiaozhi](https://xiaozhi.dev/zh-tw/) 韌體，預設連廠商伺服器。這個 repo 把它改成連家裡筆電上的自架伺服器（下稱 bridge），由 bridge 去呼叫 OpenAI：語音轉文字用 `gpt-4o-mini-transcribe`，對話用 `gpt-6.2-sol`，再用 Edge TTS 念出繁體中文回答。螢幕介面改成繁體中文，待命時顯示全家福相框。
+一台 5 公分大小的 ESP32-C3 語音機器人，名字叫「亮亮」。硬體是 xiaozhi 的 `xmini-c3-v3` 板子，本 repo 用 Rust 重寫韌體，讓它直接連 OpenAI Realtime API 對話，不經過筆電或自架伺服器。
 
-裝置只負責收音、播音和顯示，辨識、對話、合成都在 bridge 上做。所以換模型或改 prompt 只要改 bridge 設定，不必重燒韌體。
+說「你好亮亮」叫醒它。喚醒詞模型是自己訓練的小型模型，在裝置上離線執行，聲音不會上傳。待機時螢幕顯示全家福相框。
+
+## 功能
+
+| 功能 | 做法 |
+|---|---|
+| 喚醒詞「你好亮亮」 | 自訓 int8 模型（22 KB），TensorFlow Lite Micro 在裝置上每 100 ms 推論一次 |
+| 語音對話 | OpenAI Realtime `gpt-realtime-2.1`，聲線 `marin`。上傳 8 kHz μ-law，下行 24 kHz PCM |
+| 網路查詢 | 模型呼叫 `web_search` 工具時，裝置另外呼叫 Responses API（`gpt-5.5` 加 web search），約 6 到 10 秒 |
+| 裝置工具 | 查詢 Wi-Fi 與音量、調整音量、主人道別時結束對話 |
+| 螢幕 | 128×64 單色 OLED。左邊全家福，右邊中文狀態；聆聽時有耳朵動畫，說話時有嘴巴動畫 |
+| 提示音 | 開機歡迎音、喚醒回應；待機太久會主動說「有人在嗎～我是亮亮」 |
+| Wi-Fi | 最多三組，開機時連訊號最強的一組 |
 
 ## 架構
 
-<p align="center"><img src="docs/img/architecture.svg" width="100%" alt="元件架構：ESP32-C3 經 Wi-Fi 連筆電 Docker 裡的 bridge，bridge 再呼叫 OpenAI 與 Edge TTS"></p>
+```
+           麥克風 ─▶ 24 kHz ─┬─▶ 16 kHz ─▶ 喚醒詞模型（待機時）
+                              └─▶ 8 kHz μ-law ─┐（對話中）
+ESP32-C3                                       ▼
+（Rust 韌體）  喇叭 ◀─ 24 kHz PCM ◀──── WebSocket（TLS）──▶ OpenAI Realtime
+                                                │ 工具呼叫 web_search
+                                                └──── HTTPS（SSE）──▶ OpenAI Responses API
+```
 
-整套系統有三個部分：
+金鑰和 Wi-Fi 帳密在編譯時從 `device.env` 寫進韌體。裝置開機後只需要 Wi-Fi，USB 只在燒錄和看 log 時用到，平常可以改用充電頭或行動電源供電。
 
-| 部分 | 跑在哪裡 | 做什麼 |
+韌體分成幾條執行緒：
+
+| 執行緒 | 工作 |
+|---|---|
+| 控制（主執行緒） | 待機、觸發、對話流程與狀態切換 |
+| 麥克風 | 每 60 ms 讀一次。待機時做喚醒詞偵測，對話聆聽中上傳語音 |
+| 播放 | 每次對話一條，把下行語音寫進 I2S |
+| 畫面 | 切換畫面，聆聽與說話時每 220 ms 換一張動畫 |
+| 網路查詢 | 有查詢時才建立，結果回填給 Realtime |
+
+C3 沒有 PSRAM，連上 Wi-Fi 後可用 heap 約 200 KB，TLS 連線與喚醒詞模型會搶這塊記憶體。所以對話開始前會先釋放喚醒詞模型的記憶體，對話結束後再配置回來。下行語音也是一邊收一邊解碼，不整則存下來。細節見 [docs/05-rust-plan.md](docs/05-rust-plan.md)。
+
+## 實測數字
+
+| 項目 | 值 | 來源 |
 |---|---|---|
-| ESP32-C3 小智 | 機器人本體 | 偵測喚醒詞、錄音、播音、顯示字幕。韌體是上游 xiaozhi-esp32 v2.5.2 加本 repo 的修改 |
-| Bridge | 筆電上的 Docker 容器 `xz5cm-server` | 上游 xiaozhi-esp32-server v0.9.8。把語音切段、送去辨識、組 prompt、呼叫 LLM、合成語音 |
-| 雲端服務 | OpenAI、Microsoft | 語音轉文字、LLM 對話、文字轉語音。API key 只存在 bridge |
-
-裝置和 bridge 之間只走 Wi-Fi。USB 只在燒錄和看 log 時用到，平常拔掉、改用充電頭或電池供電也能對話，前提是筆電開著 bridge。
-
-## 一輪對話怎麼走
-
-<p align="center"><img src="docs/img/conversation-sequence.svg" width="100%" alt="一輪對話的時序：開機查 OTA、喚醒、語音上傳、辨識、LLM 呼叫工具、回填結果、TTS 播放"></p>
-
-裝置開機時先問 bridge 的 OTA 介面要 WebSocket 位址，之後所有語音、字幕和工具呼叫都走這一條 WebSocket。
-
-以「你現在連哪個 Wi-Fi？」為例，實測各段耗時如下：
-
-| 階段 | 耗時 |
-|---|---|
-| 講完話到 VAD 判定結束 | 靜音 200 ms |
-| OpenAI 語音轉文字 | 約 2 秒 |
-| LLM 決定呼叫 `self_get_device_status` | 約 2.5 秒 |
-| 裝置回傳狀態，LLM 產生回答 | 約 2 秒 |
-
-從講完話到聽到回答大約 5 到 7 秒。最大的兩段是整段上傳的語音辨識和推理模型的思考時間。把 `OPENAI_REASONING_EFFORT` 從 `high` 調成 `low` 可以縮短後者。
-
-## 整合方式
-
-<p align="center"><img src="docs/img/integration.svg" width="100%" alt="整合流程：韌體由 build.sh 組裝後燒錄，bridge 由 .env 與範本產生設定後啟動，兩者以 OTA URL 接上"></p>
-
-韌體和 bridge 各自組裝，靠一個設定接上：**韌體編譯時寫死的 OTA URL**。裝置開機就去打這個網址，bridge 回傳自己的 WebSocket 位址，兩邊就連上了。
-
-### 韌體這一側
-
-`firmware/build.sh` 不改上游原始碼樹，而是複製一份到 `build/fw-src/`，再套上這些修改：
-
-| 修改 | 原因 |
-|---|---|
-| 分割表改用上游 `partitions/v2/4m.csv` | 上游 `xmini/c3-v3` 預設 16 MB flash，這顆是內建 4 MB。出廠韌體用的就是這個版面 |
-| `CONFIG_OTA_URL` 指向 `http://<筆電 IP>:8003/xiaozhi/ota/` | 讓裝置開機就連自架 bridge，而不是廠商伺服器 |
-| `CONFIG_LANGUAGE_ZH_TW` | 螢幕介面與提示音改繁體中文 |
-| `firmware/patches/0001-oled-family-frame-and-icon.patch` | 待命時顯示全家福相框；預設表情換成笑臉太陽圖示 |
-| OLED 圖片轉成 C 陣列 | 由 `tools/scripts/make_oled_image.py` 產生，放進板子目錄一起編譯 |
-
-編譯和燒錄都在容器內完成：ESP-IDF v6.1 官方映像負責編譯，鎖版的 esptool 5.7.0 容器負責燒錄。
-
-### Bridge 這一側
-
-Bridge 用上游官方映像加裝 OpenCC，建成本地映像 `xz5cm-server:0.9.8-zhtw`（`server/Dockerfile`，第一次 `docker compose up` 會自動建置）。行為的改變都來自下列掛載：
-
-| 掛載 | 內容 |
-|---|---|
-| `server/data/.config.yaml` | 由 `server/render-config.sh` 把 `.env` 代入 `config.template.yaml` 產生。上游會用它遞迴蓋過內建設定 |
-| `server/patches/openai_responses.py` | 新增的 LLM provider，改走 OpenAI Responses API。`gpt-6.2-sol` 在 Chat Completions 上不能同時用工具與推理深度 |
-| `server/patches/helloHandle.py` | 喚醒回覆句改繁體中文。上游寫死在程式裡，設定檔改不到 |
-| `server/patches/zhtw.py`、`sendAudioHandle.py`、`tts_base.py` | 送往裝置的字幕與送進 TTS 的文字，含簡體時用 OpenCC `s2twp` 轉成台灣繁體。上游寫死的簡體句子與 LLM 偶爾吐出的簡體都會轉 |
-
-Prompt 的組成方式（上游外框範本、身分 prompt、即時資訊三層）、工具清單、各模型的實測限制，詳見 [docs/02-bridge-and-prompt.md](docs/02-bridge-and-prompt.md)。
+| 喚醒到連上 OpenAI | 約 3.5 秒，期間播放喚醒提示音 | 序列埠 log「OpenAI 就緒」 |
+| 講完話到第一段語音 | 約 0.4 到 0.6 秒 | [docs/04](docs/04-native-openai.md) |
+| 網路查詢 | 6 到 10 秒 | 端對端測試 |
+| 對話中最低 free heap | 約 47 KB | 端對端測試 |
 
 ## 使用步驟
 
-需求：Linux、Docker、NetworkManager（`nmcli`）、`jq`、`git`。
+需求：Linux、Docker。所有編譯、燒錄、序列埠監看都在容器內進行。
 
-### 1. 設定金鑰
+### 1. 建立工具映像
 
 ```bash
-cp server/.env.example server/.env
-chmod 600 server/.env
-# 編輯 server/.env：OPENAI_API_KEY、WIFI_SSID、WIFI_PASSWORD
+docker build -t xz5cm-rust:nightly-2026-10-19 - < rust/Dockerfile   # ESP-IDF v6.1 + 釘版 Rust nightly
+docker build -t xz5cm-imgtool:1 tools/imgtool                         # 圖片轉 OLED 點陣
+docker build -t xz5cm-fontgen:1 tools/fontgen                         # 中文字形與動畫點陣
+tools/build-esptool-image.sh                                          # esptool 5.7.0
+```
+
+### 2. 設定
+
+```bash
+cp device.env.example device.env
+chmod 600 device.env
+# 編輯 device.env：OPENAI_API_KEY、WIFI_1_SSID、WIFI_1_PASSWORD 等
 ```
 
 | 變數 | 用途 |
 |---|---|
-| `LLM` | `ChatGPTResponsesLLM`（預設，可設推理深度）、`ChatGPTLLM`（Chat Completions）或 `DeepSeekLLM` |
-| `OPENAI_MODEL` | 預設 `gpt-6.2-sol` |
-| `OPENAI_REASONING_EFFORT` | `low`、`medium`、`high`、`xhigh`，只在 `ChatGPTResponsesLLM` 生效 |
-| `TTS` | `EdgeTTS`（免金鑰）或 `OpenAITTS` |
+| `OPENAI_REALTIME_MODEL`、`OPENAI_REALTIME_VOICE` | 對話模型與聲線，預設 `gpt-realtime-2.1`、`marin` |
+| `OPENAI_OUTPUT_AUDIO` | 下行語音：`pcm24`（預設，音質好）或 `pcmu`（電話音質，資料量小） |
+| `OPENAI_SEARCH_MODEL` | 網路查詢用的模型，預設 `gpt-5.5` |
+| `WIFI_1_*` 到 `WIFI_3_*` | 最多三組 Wi-Fi。SSID 前後有空白要照實填，整個值用雙引號包起來 |
+| `IDLE_CALL_MINUTES`、`ACTIVE_HOURS` | 待機多久主動招呼（0 = 關閉），以及允許招呼的時段（台灣時間） |
+| `KWS_THRESHOLD` | 喚醒詞門檻 0 到 255，預設 204。越低越容易叫醒，也越容易誤觸發 |
 
-### 2. 啟動 bridge
-
-```bash
-server/render-config.sh
-docker compose -f server/docker-compose.yml up -d
-curl http://<筆電 IP>:8003/xiaozhi/ota/
-# 應回：OTA接口运行正常，向设备发送的websocket地址是：ws://<筆電 IP>:8000/xiaozhi/v1/
-```
+給模型的指示放在 `firmware/instructions.txt`，編譯時一起寫進韌體。
 
 ### 3. 備份出廠韌體
 
 第一次燒錄前一定要做：
 
 ```bash
-tools/build-esptool-image.sh
 mkdir -p backup
 docker run --rm --device /dev/ttyACM0 --group-add dialout --user $(id -u):$(id -g) \
   -v "$PWD/backup":/work/backup xz5cm-esptool:5.7.0 \
@@ -111,70 +96,99 @@ docker run --rm --device /dev/ttyACM0 --group-add dialout --user $(id -u):$(id -
 ### 4. 編譯與燒錄
 
 ```bash
-# 選用：放一張照片當待命相框，沒有就只換圖示
+# 選用：放一張照片當待機相框，沒有就顯示太陽圖示
 cp ~/path/to/family.png assets/private/family.png
 
-firmware/build.sh      # 可帶參數改 OTA URL，預設用 wlp9s0f0 的 IP
-firmware/flash.sh
+rust/build.sh                                  # 產出 rust/target/xiaoyou-merged.bin
+firmware/flash.sh rust/target/xiaoyou-merged.bin
 ```
 
-### 5. 配網
+### 5. 對話
 
-燒錄會覆寫 NVS，裝置開機後會進配網模式，開出熱點 `Xiaozhi-XXXX`。可以用手機連熱點後開 `http://192.168.4.1` 設定，或在主機上執行：
+開機時會播歡迎音，接著連 Wi-Fi，畫面出現全家福就是待機了。開機後前 3 秒喚醒詞還在暖機，不會觸發。
+
+說「你好亮亮」，聽到回應後就可以發問。15 秒沒人說話，或跟它說「拜拜」，就會回到待機。
+
+看序列埠 log（不重置裝置）：
 
 ```bash
-tools/provision-wifi.sh Xiaozhi-XXXX
+docker run --rm -it --device /dev/ttyACM0 --group-add dialout --user $(id -u):$(id -g) \
+  -v "$PWD/tools/scripts":/s:ro xz5cm-esptool:5.7.0 python -I /s/serial_monitor.py /dev/ttyACM0 3600
 ```
 
-腳本會比對裝置掃描到的 SSID，所以路由器名稱前後帶空白也能選對。
+## 螢幕
 
-### 6. 對話
+| 狀態 | 畫面 |
+|---|---|
+| 開機、連 Wi-Fi、連線中 | 太陽圖示加中文狀態 |
+| 待機 | 左邊全家福，右邊「亮亮」與「待機中」 |
+| 聆聽中 | 右邊耳朵動畫，聲波一道道傳進耳朵 |
+| 說話中、查詢中 | 右邊嘴巴開合，聲波往外傳 |
 
-說「你好小智」，或按一下按鍵。用 `docker logs -f xz5cm-server` 可以看到辨識文字、LLM 回覆與工具呼叫。
+中文字型是 [Fusion Pixel Font](https://github.com/TakWolf/fusion-pixel-font) 12px 等寬台灣字形。`tools/scripts/make_oled_ui.py` 在編譯時只把 `rust/src/ui.rs` 字串裡用到的字轉成點陣，連同動畫一起放進韌體，字形表約 3.6 KB。
 
-## 螢幕相框與圖示
+全家福用藍色通道加固定門檻轉成黑白（`--channel B --threshold 110`）。範例照片是黃色背景，黃色的藍色分量低、膚色的高，這樣臉會亮、背景會暗。換照片時可能要調門檻，參數見 `tools/scripts/make_oled_image.py`。
 
-螢幕是 128×64 的單色 OLED。韌體 patch 加了兩個畫面：
+## 喚醒詞
 
-- 待命相框：狀態變成「待命」時，全螢幕顯示 64×64 的照片，右側提示「說 你好小智 叫我」。一喚醒就收起。
-- 笑臉太陽圖示：取代上游預設的機器人符號，出現在中性表情時。
+模型與訓練程式都在 repo 裡：
 
-照片轉換用藍色通道加固定門檻（`--channel B --threshold 110`）。原因是 SSD1306 把 LVGL 的暗色點亮、亮色熄滅，而範例照片是黃色背景：黃色的藍色分量低、膚色的高，用藍色通道才能讓臉亮、背景暗。換別張照片時可能要調門檻，參數說明見 `tools/scripts/make_oled_image.py`。
+- 模型：`rust/assets/kws/nihao_liangliang.tflite`，評估指標在同目錄的 `.json`
+- 訓練：`tools/kws/`，包含合成語音、切段、從機器人麥克風錄音、訓練與量化
 
-`assets/private/` 已列入 `.gitignore`，照片和由它產生的 C 檔都不會進版控。燒好的韌體含照片點陣，不要公開散布 `build/` 的產物。
+第一版用 22 種合成聲線加 1 位家人的錄音訓練，一般語音誤喚醒約每小時 1.8 次。做法與數字見 [docs/06-wake-word-plan.md](docs/06-wake-word-plan.md)。家人的錄音放 `assets/private/kws/`，不進版控。
+
+## 測試工具
+
+| 工具 | 用途 |
+|---|---|
+| `tools/realtime/e2e_speaker.py` | 用筆電喇叭播喚醒詞、問題和「拜拜」給亮亮聽，從序列埠 log 檢查每一輪是否完成 |
+| `tools/realtime/rt_probe.py` | 在主機上模擬裝置連 Realtime，量測延遲與訊息大小 |
+| `tools/realtime/web_search_probe.py` | 量測網路查詢的耗時與回應大小 |
+| `tools/realtime/sing_probe.py` | 用文字請模型唱歌，存下語音並估計音高起伏 |
+| `tools/realtime/make_clip.py` | 用 OpenAI TTS 產生提示音 |
 
 ## 目錄
 
 | 路徑 | 內容 |
 |---|---|
-| `firmware/` | `build.sh`、`flash.sh` 與韌體 patch |
-| `server/` | bridge 的 compose 檔、設定範本、`.env` 範例、對上游的掛載檔 |
-| `tools/provision-wifi.sh` | 經裝置熱點送 Wi-Fi 帳密 |
-| `tools/scripts/` | OLED 圖片轉換、圖示繪製、序列埠 log、分割表檢視 |
-| `tools/diagrams/` | 產生 `docs/img/` 時序圖與整合圖的腳本 |
-| `tools/esptool/`、`tools/imgtool/` | 鎖版的工具容器 |
-| `assets/oled/` | 太陽圖示原檔 |
-| `docs/` | 偵察紀錄、bridge 與 prompt 說明、直連 OpenAI 評估 |
+| `rust/` | Rust 韌體：`src/`、`build.sh`、分割表、喚醒詞元件（`components/xz_kws`）與模型、提示音 |
+| `firmware/` | `instructions.txt`（模型指示）、`flash.sh`；另有舊的 C++ 韌體建置腳本與 patch |
+| `tools/kws/` | 喚醒詞資料與訓練的容器和腳本 |
+| `tools/realtime/` | Realtime 協定探測、端對端測試、提示音產生 |
+| `tools/scripts/` | OLED 圖片與字形轉換、序列埠 log |
+| `tools/esptool/`、`tools/imgtool/`、`tools/fontgen/` | 鎖版的工具容器 |
+| `server/` | 舊架構的 bridge（見下節） |
+| `docs/` | 偵察紀錄、設計與量測文件 |
 
 ## 注意事項
 
-- 筆電 IP 由 DHCP 配發。IP 變了裝置就找不到 bridge，建議在路由器設 DHCP 保留，或重編韌體帶新 OTA URL。
-- 4 MB 版面只有一個 factory 分割區，不支援 OTA 線上更新韌體，更新要接 USB 燒錄。
-- 開機 log 會出現 `gpio: conflict found for GPIO[12]`。上游把 GPIO12 用在電池偵測，它也是 SPI flash 的 HD 腳；flash 跑 DIO 模式用不到 HD，裝置運作正常。
-- 配網熱點沒有密碼，請在可信任的環境操作。
-- 上游 prompt 外框 `agent-base-prompt.txt` 含一段 `<safety_compliance>` 政治立場聲明，本 repo 目前沒有覆寫它，說明見 docs/02。
+- 金鑰和 Wi-Fi 密碼會編進韌體，有全家福時照片點陣也在裡面。`rust/target/` 的產物不要公開散布。
+- 換 Wi-Fi 要改 `device.env` 後重新編譯燒錄。
+- 分割表只有一個 factory 分割區（約 2.9 MB），不支援 OTA，更新韌體要接 USB。
+- 板子上沒有 BOOT 鍵，只有電源開關，要開始對話只能說喚醒詞。韌體仍保留 GPIO9 按鍵的處理。
+- OpenAI 的語音模型多半會拒絕唱歌，請它唱歌時大多只會把歌詞念出來。
+
+## 舊架構
+
+本 repo 一開始沿用上游 xiaozhi 韌體，改連筆電上的自架 bridge，由 bridge 呼叫 OpenAI。之後改成 C++ 韌體直連 Realtime，最後才換成現在的 Rust 版。舊版的程式還留在 `firmware/`（C++ 韌體 patch）和 `server/`（bridge），說明見 docs/02 到 docs/04。
 
 ## 文件
 
 | 文件 | 內容 |
 |---|---|
 | [docs/01-device-recon.md](docs/01-device-recon.md) | 硬體與出廠韌體偵察、配網 API、備份還原 |
-| [docs/02-bridge-and-prompt.md](docs/02-bridge-and-prompt.md) | Bridge 設定、prompt 三層組成、工具、模型實測、對上游的修改 |
-| [docs/03-native-realtime-feasibility.md](docs/03-native-realtime-feasibility.md) | 讓 ESP32-C3 不經 bridge、直連 OpenAI Realtime 的可行性評估 |
+| [docs/02-bridge-and-prompt.md](docs/02-bridge-and-prompt.md) | 舊架構：bridge 設定、prompt 組成、模型實測 |
+| [docs/03-native-realtime-feasibility.md](docs/03-native-realtime-feasibility.md) | 不經 bridge、直連 OpenAI Realtime 的可行性評估 |
+| [docs/04-native-openai.md](docs/04-native-openai.md) | C++ 版直連 Realtime 的協定驗證與實作 |
+| [docs/05-rust-plan.md](docs/05-rust-plan.md) | Rust 版規劃、分關紀錄、記憶體分析 |
+| [docs/06-wake-word-plan.md](docs/06-wake-word-plan.md) | 喚醒詞「你好亮亮」的資料、訓練與第一版模型 |
 
 ## 上游專案與授權
 
-- 韌體：[78/xiaozhi-esp32](https://github.com/78/xiaozhi-esp32) `v2.5.2`（commit `49b4380b`），MIT License。
-- Bridge：[xinnan-tech/xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server) `v0.9.8`（commit `8f2dda09`），MIT License。`server/patches/` 裡的 `helloHandle.py`、`sendAudioHandle.py`、`tts_base.py` 是上游檔案的修改版，保留其授權。
+- 硬體與舊版韌體：[78/xiaozhi-esp32](https://github.com/78/xiaozhi-esp32) `v2.5.2`（commit `49b4380b`），MIT License。
+- 舊版 bridge：[xinnan-tech/xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server) `v0.9.8`（commit `8f2dda09`），MIT License。`server/patches/` 裡的 `helloHandle.py`、`sendAudioHandle.py`、`tts_base.py` 是上游檔案的修改版，保留其授權。
+- 喚醒詞執行：[espressif/esp-tflite-micro](https://components.espressif.com/components/espressif/esp-tflite-micro) 1.4.3 與 [esphome/esp-micro-speech-features](https://components.espressif.com/components/esphome/esp-micro-speech-features) 1.2.3，Apache License 2.0，由 ESP-IDF component manager 在編譯時下載。
+- 中文字型：[Fusion Pixel Font](https://github.com/TakWolf/fusion-pixel-font) 2026.11.10，SIL Open Font License 1.1。韌體裡只有轉換後的字形點陣。
 
-本 repo 的腳本、設定、patch 與文件以 MIT 授權釋出，見 [LICENSE](LICENSE)。
+本 repo 的程式、腳本、設定、模型與文件以 MIT 授權釋出，見 [LICENSE](LICENSE)。
