@@ -6,8 +6,8 @@ ESP32-C3 的記憶體放不下長期記憶，所以亮亮的個性與記憶放�
 
 | 項目 | 做法 |
 |---|---|
-| 個性 | 基本個性是 repo 的 `firmware/soul.md`（公開版，編進韌體）。雲端的完整版是試算表同一個資料夾裡的 `soul.md`（Google 文件或純文字檔，手機可編輯），接在韌體指示後面並優先；找不到 `soul.md` 才用試算表 `soul` 分頁的 A1 |
-| 存放 | Google 試算表：分頁 `user`（家人檔案，一列一筆）、`memory`（亮亮的筆記，一列一筆）、`log`（每次寫入的紀錄） |
+| 個性 | 基本個性是 repo 的 `firmware/soul.md`（公開版，編進韌體）。家裡的完整版寫在試算表 `soul` 分頁的 A1（手機可編輯），接在韌體指示後面並優先 |
+| 存放 | Google 試算表：分頁 `soul`（A1 是個性）、`user`（家人檔案，一列一筆）、`memory`（亮亮的筆記，一列一筆）、`log`（每次寫入的紀錄） |
 | 中介 | Google Apps Script 網頁服務（`tools/cloud/liangliang_profile.gs`）。裝置只拿網址與密碼，不在 ESP32 上處理 OAuth |
 | 讀取 | 待機時由網路執行緒讀，Apps Script 回傳的原始 JSON 存進 flash 的 `assets` 分區（內容有變才寫）。對話開始時從 flash 取出，放進第一次的 `session.update`，對話中不連 Google |
 | 更新時機 | 開機後、對話中寫過記憶的那次對話結束後、待機每 60 分鐘。手機改了試算表想馬上生效，執行 `tools/ctl.sh profile refresh` |
@@ -48,13 +48,11 @@ Google Drive 的 API key 只能讀公開檔案，寫入私人檔案要用 OAuth�
    PROFILE_SECRET=第 3 步的亂碼
    ```
 7. 重新編譯燒錄：`rust/build.sh && firmware/flash.sh rust/target/xiaoyou-merged.bin`。
-8. 在試算表同一個資料夾建立 `soul.md`（Google 文件即可），寫亮亮的個性。改完執行 `tools/ctl.sh profile refresh`，下一次對話生效。
+8. 在 `soul` 分頁的 A1 寫亮亮的個性（可以分行、用 Markdown）。改完執行 `tools/ctl.sh profile refresh`，下一次對話生效。
 
 「誰可以存取：任何人」是因為 ESP32 無法做 Google 登入。保護靠兩件事：網址本身很長、猜不到，以及每次請求都要帶 `SECRET`，對不上就拒絕。網址與密碼只放 `device.env`，不進版控。
 
-改了 `.gs` 之後要「部署」→「管理部署作業」→ 編輯 → 版本選「新版本」，網址不變；按「新增部署作業」會產生新網址。讀 `soul.md` 需要 Drive 與文件權限：先在編輯器選 `testSoul` 執行一次，照畫面授權，記錄裡會印出讀到的個性與來源。
-
-確認目前讀的是哪一份個性：`get` 的回應有 `soul_source`，值是 `soul.md`、`A1`，或 `A1（soul.md 讀取失敗：原因）`。沒有這個欄位代表部署的還是舊版程式。
+改了 `.gs` 之後要「部署」→「管理部署作業」→ 編輯 → 版本選「新版本」，網址不變；按「新增部署作業」會產生新網址。
 
 ## 測試
 

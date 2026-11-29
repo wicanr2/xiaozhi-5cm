@@ -16,7 +16,7 @@
 | 螢幕 | 128×64 單色 OLED。左邊全家福，右邊中文狀態；聆聽時有耳朵動畫，說話時有嘴巴動畫 |
 | 提示音與招呼 | 開機歡迎音、喚醒回應。待機太久會主動招呼，台詞依 `firmware/idle_lines.txt` 輪流，由 `gpt-audio-1.5` 念出；連不上網路時播內建的「有人在嗎～我是亮亮」 |
 | Wi-Fi | `device.env` 最多三組，另可從筆電用指令介面新增三組，開機時連訊號最強的一組 |
-| 個性 | 基本個性在 `firmware/soul.md`（天真活潑、好奇、愛問為什麼），編進韌體；開雲端記憶時，Drive 上的 `soul.md` 接在後面並優先 |
+| 個性 | 基本個性在 `firmware/soul.md`（天真活潑、好奇、愛問為什麼），編進韌體；開雲端記憶時，試算表 `soul` 分頁 A1 的個性接在後面並優先 |
 | 雲端記憶 | 家人檔案與亮亮的筆記存在家人自己的 Google 試算表，經 Apps Script 讀寫。待機時讀進 flash，對話開始時帶入；主人說出喜好、生日等，模型自己記下，滿了會自己整理舊的。可用 `tools/ctl.sh profile on/off` 開關（見 [docs/07](docs/07-cloud-memory.md)） |
 | 指令介面 | TCP 9001 一行一個 JSON，mDNS 名稱 `liangliang.local`，查狀態與管理 Wi-Fi |
 
@@ -140,7 +140,7 @@ tools/ctl.sh wifi list
 tools/ctl.sh wifi apply              # 重新開機，挑訊號最強的一組連線
 tools/ctl.sh greet                   # 立刻念一句招呼台詞（測試用）
 tools/ctl.sh profile off             # 關掉雲端記憶（on 打開），存在裝置上，下一次對話生效
-tools/ctl.sh profile refresh         # 手機改了 Drive 的 soul.md 或試算表後，立刻重新讀
+tools/ctl.sh profile refresh         # 手機改了試算表（個性或記憶）後，立刻重新讀
 ```
 
 裝置找不到 `liangliang.local` 時，加 `--host <IP>`。`device.env` 的三組一直保留當備援，新增的清單存在裝置上，最多三組。

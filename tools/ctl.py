@@ -9,7 +9,7 @@
   wifi apply             重新開機，用新清單連線
   reboot                 重新開機
   greet                  立刻做一次待機招呼（測試台詞），對話中不做
-  profile refresh        立刻重新讀雲端個性與記憶（手機改了 soul.md 或試算表之後）
+  profile refresh        立刻重新讀雲端個性與記憶（手機改了試算表之後）
   profile on|off         開關雲端記憶（存在裝置上，重開機也記得；下一次對話生效）
   screen show <名稱>     切換畫面：standby、listening、speaking、searching、singing、connecting、wifi、hello、error
 
