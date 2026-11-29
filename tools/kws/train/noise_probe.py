@@ -1,6 +1,6 @@
 """量喚醒詞模型對敲擊聲（鍵盤）的誤觸發：合成打字聲，用裝置同一套特徵與判定規則（每 10 幀推論、連續 k 次）計數。
 
-用法（xz5cm-kws-train 容器內）: noise_probe.py <model.tflite> [分鐘]
+用法（xz5cm-kws-train 容器內）: noise_probe.py <model.tflite> [分鐘] [門檻,門檻...]
 合成方式：一陣一陣地打字（每陣 3 到 12 鍵，鍵距 0.08 到 0.3 秒，陣與陣之間停 0.4 到 2.5 秒）；
 每鍵是按下與放開兩聲高頻短脈衝（1 到 6 kHz，衰減 5 到 15 ms），加一聲低頻撞擊（150 到 400 Hz）；
 空白鍵較重。底噪 -55 dBFS（接近機器人實測的 -55.2 dBFS）。音量分三級測。
@@ -59,7 +59,7 @@ def typing(minutes, level_db):
 
 HOP = 160            # 10 ms
 GATE_WIN = 130       # 最近 1.3 秒
-GATE_DB = 10.0       # 比底噪高幾 dB 算有聲
+GATE_DB = 4.0        # 比底噪高幾 dB 算有聲（裝置端 kws.rs 同值）
 FLOOR_UP = 0.02      # 底噪每幀最多上升 0.02 dB（每秒 2 dB），下降立即跟上
 
 
@@ -92,7 +92,7 @@ def gated_detect(scores, ends, thr, gate, k=3):
     return detect(np.where(ok, scores, 0.0), ends, thr, k=k)
 
 
-def positives(fe, scorer, paths, run_min):
+def positives(fe, scorer, paths, run_min, t_u8=204):
     import soundfile as sf
     from scipy.signal import resample_poly
     hit = hit_g = 0
@@ -107,7 +107,7 @@ def positives(fe, scorer, paths, run_min):
         feat = F.to_u16(fe.run(F.to_int16(a)))
         win, ends = stream_windows(feat)
         s = scorer(win)
-        thr = (204 - 0.5) / 255
+        thr = (t_u8 - 0.5) / 255
         hit += bool(detect(s, ends, thr))
         hit_g += bool(gated_detect(s, ends, thr, gate_track(a, run_min)))
     return hit, hit_g, len(paths)
@@ -115,15 +115,16 @@ def positives(fe, scorer, paths, run_min):
 
 def main():
     model, minutes = sys.argv[1], float(sys.argv[2]) if len(sys.argv) > 2 else 10
+    thrs = [int(t) for t in (sys.argv[3] if len(sys.argv) > 3 else "204,230").split(",")]
     import glob
-    for run_min in (20, 25, 30):
-        real = sorted(glob.glob("/data/real/dad/clips/*.wav"))
-        synth = sorted(glob.glob("/data/synth/pos/*.wav"))[::4]
-        scorer0 = TFLiteScorer(model)
-        fe0 = F.Frontend()
-        h, hg, n = positives(fe0, scorer0, real, run_min)
-        h2, hg2, n2 = positives(fe0, scorer0, synth, run_min)
-        print(f"檢查門檻 {run_min * 10} ms：真人 {h}/{n} → 加檢查後 {hg}/{n}；合成 {h2}/{n2} → {hg2}/{n2}")
+    real = sorted(glob.glob("/data/real/dad/clips/*.wav"))
+    synth = sorted(glob.glob("/data/synth/pos/*.wav"))[::4]
+    scorer0 = TFLiteScorer(model)
+    fe0 = F.Frontend()
+    for t_u8 in thrs:
+        h, hg, n = positives(fe0, scorer0, real, 15, t_u8)
+        h2, hg2, n2 = positives(fe0, scorer0, synth, 15, t_u8)
+        print(f"門檻 {t_u8}：真人 {h}/{n}（加 150 ms 檢查 {hg}/{n}）；合成 {h2}/{n2}（加檢查 {hg2}/{n2}）")
     scorer = TFLiteScorer(model)
     fe = F.Frontend()
     print(f"每一級合成 {minutes:.0f} 分鐘打字聲")
@@ -136,12 +137,12 @@ def main():
         s = scorer(win)
         hours = len(audio) / SR / 3600
         row = []
-        for t_u8 in (204, 230):
+        for t_u8 in thrs:
             thr = (t_u8 - 0.5) / 255
             for k in (3,):
                 n = len(detect(s, ends, thr, k=k))
-                row.append(f"{t_u8}/k{k}:{n / hours:5.1f}")
-                for run_min in (20, 25, 30):
+                row.append(f"{t_u8}:{n / hours:5.1f}")
+                for run_min in (15,):
                     g = gate_track(audio, run_min)
                     ng = len(gated_detect(s, ends, thr, g, k=k))
                     row.append(f"加檢查{run_min * 10}ms:{ng / hours:5.1f}")

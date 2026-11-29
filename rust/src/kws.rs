@@ -16,15 +16,16 @@ const CONSECUTIVE: usize = 3;
 /// 約需數秒收斂，期間特徵與訓練時不同，實測開機後 2 秒內會誤觸發
 const WARMUP_FEEDS: u32 = 50;
 
-/// 「像不像說話」檢查：最近 1.3 秒內要有一段連續 200 ms 以上的有聲段，喚醒才算數。
+/// 「像不像說話」檢查：最近 1.3 秒內要有一段連續 150 ms 以上、比底噪高 4 dB 的有聲段，喚醒才算數。
 /// 鍵盤敲擊每一下只有 20 到 40 ms，說「你好亮亮」每個字都有 150 ms 以上的連續有聲段。
-/// 規則與 tools/kws/train/noise_probe.py 相同；合成打字聲實測每小時誤觸發 24 到 516 次降到 0，
-/// 真人「你好亮亮」62/62 仍喚醒。
+/// 第二版模型本身已不受敲擊聲影響，這裡是保險。條件放寬是為了遠距離說話：
+/// 原本 10 dB／200 ms 在訊噪比 6 dB 時，模型已認出的 62 段只剩 3 段能喚醒；
+/// 4 dB／150 ms 時 62/62，對第一版模型的大聲打字仍從每小時 456 次降到 12 次（gate_tune，docs/06）。
 const GATE_HOP: usize = 160; // 10 ms
 const GATE_WIN: usize = 130; // 1.3 秒
-const GATE_RUN_MIN: u16 = 20; // 200 ms
-/// 比底噪高 10 dB（功率 10 倍）算有聲
-const GATE_RATIO: f32 = 10.0;
+const GATE_RUN_MIN: u16 = 15; // 150 ms
+/// 比底噪高 4 dB（功率 2.51 倍）算有聲
+const GATE_RATIO: f32 = 2.512;
 /// 底噪下降立即跟上，上升每幀最多 0.02 dB（每秒 2 dB）
 const GATE_FLOOR_UP: f32 = 1.004_616;
 /// 絕對下限 -60 dBFS（int16 單位的均方值）
@@ -106,7 +107,7 @@ impl Kws {
             self.hits = 0;
             self.gated += 1;
             if self.gated % 20 == 1 {
-                info!("喚醒詞分數 {p} 過門檻，但沒有連續 200 ms 的有聲段，略過（累計 {} 次）", self.gated);
+                info!("喚醒詞分數 {p} 過門檻，但沒有連續 150 ms 的有聲段，略過（累計 {} 次）", self.gated);
             }
             return None;
         }

@@ -78,8 +78,8 @@ fn main() {
     out += &format!("pub const SEARCH_MODEL: &str = {search_model:?};\n");
     out += &format!("pub const IDLE_CALL_MINUTES: u32 = {idle_call};\n");
     out += &format!("pub const ACTIVE_HOURS: (u32, u32) = ({h0}, {h1});\n");
-    // 喚醒詞門檻（0 到 255），訓練後依評估調整
-    let kws_threshold: u8 = get("KWS_THRESHOLD").parse().unwrap_or(204);
+    // 喚醒詞門檻（0 到 255）。第二版模型（加入敲擊聲負樣本）建議 240，見 docs/06
+    let kws_threshold: u8 = get("KWS_THRESHOLD").parse().unwrap_or(240);
     out += &format!("pub const KWS_THRESHOLD: u8 = {kws_threshold};\n");
     // 診斷：每次對話結束後列出 heap 區塊（tools/scripts/heapwalk_diff.py 比對）
     let heap_walk = get("HEAP_WALK") == "1";
