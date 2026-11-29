@@ -12,11 +12,11 @@ use log::{info, warn};
 use crate::{
     audio, config, music,
     realtime::{log_heap, AudioChunk, RtSender},
-    voice, web, Shared,
+    profile, voice, web, Shared,
 };
 
 pub fn definitions() -> serde_json::Value {
-    serde_json::json!([
+    let mut defs = serde_json::json!([
         {
             "type": "function",
             "name": "self_get_device_status",
@@ -57,7 +57,23 @@ pub fn definitions() -> serde_json::Value {
             "description": "主人說再見、拜拜、晚安，或表示不聊了時呼叫，然後簡短道別",
             "parameters": {"type": "object", "properties": {}}
         }
-    ])
+    ]);
+    if crate::profile::enabled() {
+        defs.as_array_mut().unwrap().push(serde_json::json!({
+            "type": "function",
+            "name": "memory",
+            "description": "寫入長期記憶（存在雲端，下次對話開始生效）。target：user＝家人檔案（喜好、生日、習慣），memory＝亮亮的筆記（家裡的事、約定、近況）。operations 一次可放多個：add 新增（content）；patch 只改一段（old_text 那段換成 content）；remove 刪除（old_text 找到那一筆）。超過上限會回錯誤與目前條目，請在同一批先 remove 或 patch 舊的，再 add 新的",
+            "parameters": {"type": "object", "properties": {
+                "target": {"type": "string", "enum": ["user", "memory"]},
+                "operations": {"type": "array", "items": {"type": "object", "properties": {
+                    "action": {"type": "string", "enum": ["add", "patch", "remove"]},
+                    "content": {"type": "string"},
+                    "old_text": {"type": "string"}
+                }, "required": ["action"]}}
+            }, "required": ["target", "operations"]}
+        }));
+    }
+    defs
 }
 
 pub fn wifi_rssi() -> i32 {
@@ -109,6 +125,10 @@ pub enum NetJob {
     Sing { sender: RtSender, call_id: String, arguments: String, audio: SyncSender<AudioChunk> },
     /// 待機招呼：gpt-audio 念一句台詞；done 回報有沒有收到語音
     Say { line: String, audio: SyncSender<AudioChunk>, done: Sender<bool> },
+    /// 對話開始後抓雲端個性與記憶，補送 session.update
+    Profile { sender: RtSender },
+    /// memory 工具：轉給雲端，結果回填
+    Memory { sender: RtSender, call_id: String, arguments: String },
 }
 
 /// 網路查詢與 gpt-audio 都要 TLS 連線、要幾秒到幾十秒，放在常駐執行緒，做完直接回填。
@@ -166,6 +186,23 @@ pub fn spawn_net_worker(jobs: Receiver<NetJob>) -> Result<()> {
                     };
                     drop(audio);
                     let _ = done.send(ok);
+                }
+                NetJob::Profile { sender } => {
+                    log_heap("雲端記憶前");
+                    match profile::session_update() {
+                        Ok(update) => {
+                            if let Err(e) = sender.send_text(&update) {
+                                warn!("補送個性與記憶失敗：{e}");
+                            }
+                        }
+                        Err(e) => warn!("雲端記憶讀取失敗：{e:?}"),
+                    }
+                    log_heap("雲端記憶後");
+                }
+                NetJob::Memory { sender, call_id, arguments } => {
+                    let out = profile::memory_op(&arguments);
+                    info!("記憶寫入結果：{}", out.chars().take(160).collect::<String>());
+                    let _ = reply(&sender, &call_id, &out);
                 }
             }
             // SAFETY: 查詢目前 task 的 stack 剩餘最小值（bytes）

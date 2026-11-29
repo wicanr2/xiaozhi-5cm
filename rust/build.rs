@@ -96,6 +96,9 @@ fn main() {
         .map(String::from)
         .collect();
     out += &format!("pub const IDLE_LINES: &[&str] = &{lines:?};\n");
+    // 雲端個性與記憶（Google Apps Script 網頁服務網址與密碼），空的就不啟用
+    out += &format!("pub const PROFILE_URL: &str = {:?};\n", get("PROFILE_URL"));
+    out += &format!("pub const PROFILE_SECRET: &str = {:?};\n", get("PROFILE_SECRET"));
     out += "pub const WIFI: &[(&str, &str)] = &[\n";
     for (s, p) in &wifi {
         out += &format!("    ({s:?}, {p:?}),\n");

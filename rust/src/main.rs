@@ -26,6 +26,7 @@ mod heapwalk;
 mod kws;
 mod music;
 mod player;
+mod profile;
 mod realtime;
 mod record;
 mod resample;

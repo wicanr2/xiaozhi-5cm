@@ -57,6 +57,10 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
     let _ = shared.player.send(player::Job::Stream(rt.audio.take().expect("audio channel")));
     shared.mic_resume_ms.store(now_ms().wrapping_add(300), Relaxed);
     *shared.session.lock().unwrap() = Some(sender.clone());
+    // 雲端個性與記憶：連上之後才抓，抓到再補送 session.update
+    if crate::profile::enabled() {
+        let _ = shared.net.send(tools::NetJob::Profile { sender: sender.clone() });
+    }
     ui.show(Screen::Listening);
 
     let mut sentence = String::new();
@@ -111,6 +115,8 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
                             tools::reply(&sender, &call_id, &out)?;
                         }
                     }
+                } else if name == "memory" {
+                    let _ = shared.net.send(tools::NetJob::Memory { sender: sender.clone(), call_id, arguments });
                 } else if name == "web_search" {
                     ui.show(Screen::Searching);
                     let _ = shared.net.send(tools::NetJob::Search { sender: sender.clone(), call_id, arguments });

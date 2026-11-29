@@ -101,6 +101,7 @@ def architecture():
     b = {}
     b["laptop"] = Box(86, 28, 272, 76, "筆電：開發與管理", "tools/ctl.sh、錄音、序列埠 log", kind="blue")
     b["rtc"] = Box(790, 28, 380, 76, "OpenAI Realtime API", "gpt-realtime-2.1，聲線 marin", kind="pink")
+    b["gas"] = Box(1215, 28, 330, 76, "Google Apps Script", "雲端個性與記憶（試算表）", kind="pink")
     b["resp"] = Box(1600, 28, 300, 76, "OpenAI Responses、gpt-audio", "查詢 gpt-5.5、清唱 gpt-audio-1.5", kind="pink")
     y1 = [420, 530, 640, 750, 860, 970]
     col1 = [
@@ -127,7 +128,7 @@ def architecture():
     b["g711"] = Box(790, E, 380, R, "24→8 kHz μ-law", "g711.rs", "[1 2 2 1]/6 低通後取樣", "聆聽中才上傳", "purple")
     b["tools"] = Box(1250, B, 280, R, "本機工具", "tools.rs", "裝置狀態、音量、結束對話", "立即回填")
     b["player"] = Box(1250, C, 280, R, "播放", "player.rs", "提示音與下行語音", "執行緒 player・3 KB", "purple", "thread")
-    b["search"] = Box(1600, A, 300, R, "網路執行緒", "web.rs、voice.rs", "查詢摘要、清唱與招呼台詞（SSE）",
+    b["search"] = Box(1600, A, 300, R, "網路執行緒", "web.rs、voice.rs", "查詢、清唱、招呼台詞、雲端記憶",
                       "執行緒 net・7 KB", pill_kind="thread")
     b["music"] = Box(1600, B, 300, R, "音樂盒", "music.rs", "五首兒歌旋律，整數即時合成", "在主執行緒播放")
     b["ui"] = Box(1600, C, 300, R, "畫面", "ui.rs、display.rs", "中文字形、聆聽與說話動畫", "執行緒 ui・3 KB",
@@ -163,10 +164,12 @@ def architecture():
         ([(1170, 215), (1225, 215), (1225, 560), (1390, 560), (1390, 590)], [("語音區塊（try_send）", 1310, 552, "middle")]),
         ([(1170, 425), (1250, 425)], [("呼叫", 1212, 417, "middle")]),
         ([(1250, 470), (1170, 470)], [("結果", 1212, 462, "middle")]),
-        ([(1140, 390), (1140, 340), (1650, 340), (1650, 300)], [("NetJob：查詢、清唱", 1430, 332, "middle")]),
+        ([(1140, 390), (1140, 340), (1650, 340), (1650, 300)], [("NetJob：查詢、清唱、記憶", 1430, 332, "middle")]),
         ([(1700, 190), (1700, 104)], [("HTTPS 請求", 1692, 126, "end")]),
         ([(1800, 104), (1800, 190)], [("SSE 文字或語音", 1808, 126, "start")]),
-        ([(1600, 275), (1170, 275)], [("查詢結果、清唱語音", 1430, 267, "middle")]),
+        ([(1600, 275), (1170, 275)], [("查詢結果、清唱語音、個性與記憶", 1400, 267, "middle")]),
+        ([(1625, 190), (1625, 160), (1330, 160), (1330, 104)], [("讀取、寫入記憶", 1480, 152, "middle")]),
+        ([(1430, 104), (1430, 132), (1645, 132), (1645, 190)], [("個性與記憶", 1540, 126, "middle")]),
         ([(1530, 445), (1600, 445)], [("music_box", 1565, 437, "middle")]),
         ([(1900, 445), (1938, 445), (1938, 1230), (1530, 1230)], [("合成 PCM", 1930, 880, "end")]),
         ([(1390, 700), (1390, 1180)], [("24 kHz PCM", 1398, 940, "start")]),
@@ -214,7 +217,7 @@ def conversation():
         ("網路執行緒", "net・7 KB", "yellow"),
         ("WebSocket task", "esp_websocket（C）", "yellow"),
         ("OpenAI Realtime", "gpt-realtime-2.1", "pink"),
-        ("Responses、gpt-audio", "查詢、清唱、台詞", "pink"),
+        ("其他雲端服務", "Responses、gpt-audio、Apps Script", "pink"),
     ]
     X = [120, 365, 610, 860, 1110, 1360, 1620, 1890]
     idx = {name: i for i, (name, _, _) in enumerate(lanes)}
@@ -228,6 +231,9 @@ def conversation():
             (MAIN, WS, "建立 WebSocket（TLS，約 3.5 秒）"),
             (WS, RT, "session.update：指示、聲線、工具"),
             (RT, MAIN, "session.updated → 畫面「聆聽中」"),
+            (MAIN, S, "NetJob::Profile"),
+            (S, RS, "Apps Script：讀個性與記憶（約 0.3 秒到數秒）"),
+            (S, RT, "session.update 只帶 instructions，補上個性與記憶（經 WebSocket）"),
         ]),
         ("一問一答", [
             (P, M, "問句"),
@@ -237,6 +243,8 @@ def conversation():
             (WS, PL, "邊收邊解碼，每 60 ms 一塊（try_send，滿了就等）"),
             (PL, P, "喇叭播放"),
             (RT, MAIN, "response.done；播完 0.5 秒後回到聆聽"),
+            (RT, MAIN, "主人說出喜好：function_call memory（add、patch、remove）"),
+            (MAIN, S, "NetJob::Memory → Apps Script 套用，超過上限回錯誤讓模型整理"),
         ]),
         ("網路查詢", [
             (RT, MAIN, "「我查一下」+ function_call web_search"),

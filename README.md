@@ -16,6 +16,7 @@
 | 螢幕 | 128×64 單色 OLED。左邊全家福，右邊中文狀態；聆聽時有耳朵動畫，說話時有嘴巴動畫 |
 | 提示音與招呼 | 開機歡迎音、喚醒回應。待機太久會主動招呼，台詞依 `firmware/idle_lines.txt` 輪流，由 `gpt-audio-1.5` 念出；連不上網路時播內建的「有人在嗎～我是亮亮」 |
 | Wi-Fi | `device.env` 最多三組，另可從筆電用指令介面新增三組，開機時連訊號最強的一組 |
+| 個性與記憶 | 存在家人自己的 Google 試算表，經 Apps Script 讀寫。對話開始時載入；主人說出喜好、生日等，模型自己記下，滿了會自己整理舊的（見 [docs/07](docs/07-cloud-memory.md)） |
 | 指令介面 | TCP 9001 一行一個 JSON，mDNS 名稱 `liangliang.local`，查狀態與管理 Wi-Fi |
 
 ## 架構
@@ -85,6 +86,7 @@ chmod 600 device.env
 | `IDLE_CALL_MINUTES`、`ACTIVE_HOURS` | 待機多久主動招呼（0 = 關閉），以及允許招呼的時段（台灣時間） |
 | `KWS_THRESHOLD` | 喚醒詞門檻 0 到 255，預設 204。越低越容易叫醒，也越容易誤觸發 |
 | `GPT_AUDIO_MODEL` | 清唱與招呼台詞用的模型，預設 `gpt-audio-1.5` |
+| `PROFILE_URL`、`PROFILE_SECRET` | 雲端個性與記憶的 Apps Script 網址與密碼，空的就不啟用，安裝見 [docs/07](docs/07-cloud-memory.md) |
 | `RECORD_PORT` | `1` 開啟錄音埠（TCP 9000），收集喚醒詞樣本時才開，預設關閉省記憶體 |
 | `CONTROL_TOKEN`、`MDNS_HOSTNAME` | Wi-Fi 指令介面的 token（空的就不啟動）與 mDNS 名稱，預設 `liangliang` |
 
@@ -184,6 +186,7 @@ tools/ctl.sh greet                   # 立刻念一句招呼台詞（測試用�
 | `rust/` | Rust 韌體：`src/`、`build.sh`、分割表、喚醒詞元件（`components/xz_kws`）與模型、提示音 |
 | `firmware/` | `instructions.txt`（模型指示）、`flash.sh`；另有舊的 C++ 韌體建置腳本與 patch |
 | `tools/kws/` | 喚醒詞資料與訓練的容器和腳本 |
+| `tools/cloud/` | 雲端個性與記憶的 Apps Script、測試與模擬伺服器 |
 | `tools/realtime/` | Realtime 協定探測、端對端測試、提示音產生 |
 | `tools/scripts/` | OLED 圖片與字形轉換、序列埠 log |
 | `tools/esptool/`、`tools/imgtool/`、`tools/fontgen/` | 鎖版的工具容器 |
@@ -213,6 +216,7 @@ tools/ctl.sh greet                   # 立刻念一句招呼台詞（測試用�
 | [docs/04-native-openai.md](docs/04-native-openai.md) | C++ 版直連 Realtime 的協定驗證與實作 |
 | [docs/05-rust-plan.md](docs/05-rust-plan.md) | Rust 版規劃、分關紀錄、記憶體分析 |
 | [docs/06-wake-word-plan.md](docs/06-wake-word-plan.md) | 喚醒詞「你好亮亮」的資料、訓練與第一版模型 |
+| [docs/07-cloud-memory.md](docs/07-cloud-memory.md) | 雲端個性與記憶：做法、記憶規則、Apps Script 安裝 |
 
 ## 上游專案與授權
 
