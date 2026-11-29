@@ -26,8 +26,8 @@ pub fn definitions() -> serde_json::Value {
         {
             "type": "function",
             "name": "self_audio_speaker_set_volume",
-            "description": "設定喇叭音量 0 到 90。建議 60 到 85，再高容易破音",
-            "parameters": {"type": "object", "properties": {"volume": {"type": "integer", "minimum": 0, "maximum": 90}},
+            "description": "設定喇叭音量 0 到 120。100 以上是數位加強，越大越容易失真；平常 100 到 110",
+            "parameters": {"type": "object", "properties": {"volume": {"type": "integer", "minimum": 0, "maximum": 120}},
                            "required": ["volume"]}
         },
         {

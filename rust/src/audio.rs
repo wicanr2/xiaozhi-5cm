@@ -1,6 +1,8 @@
 //! ES8311 + I2S（透過 components/xz_audio 的 C shim，底層是 Espressif esp_codec_dev）。
 //! codec 收放都跑 24 kHz 單聲道 16-bit（同 xmini-c3-v3 的 C++ 設定）。
 
+use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
+
 use anyhow::{bail, Result};
 use esp_idf_svc::sys;
 
@@ -27,8 +29,23 @@ pub fn read(buf: &mut [i16]) -> Result<()> {
     Ok(())
 }
 
-/// 阻塞寫完 buf（喇叭）
-pub fn write(buf: &[i16]) -> Result<()> {
+/// 音量 100 以上的數位加強倍數（Q8，256 = 1 倍）
+static BOOST_Q8: AtomicI32 = AtomicI32::new(256);
+/// 軟限幅從這裡開始壓縮（約 -4.3 dBFS），之後漸近滿刻度，不會硬削波
+const KNEE: i32 = 20_000;
+
+fn soft_clip(y: i32) -> i16 {
+    let a = y.abs();
+    let out = if a <= KNEE {
+        a
+    } else {
+        let (e, r) = (a - KNEE, 32_767 - KNEE);
+        KNEE + e * r / (e + r)
+    };
+    (out.min(32_767) * y.signum()) as i16
+}
+
+fn write_raw(buf: &[i16]) -> Result<()> {
     // SAFETY: buf 是有效切片，C 端只讀
     let err = unsafe { sys::xz_audio_write(buf.as_ptr(), buf.len() as i32) };
     if err != 0 {
@@ -37,13 +54,32 @@ pub fn write(buf: &[i16]) -> Result<()> {
     Ok(())
 }
 
-/// 音量上限：ES8311 加 5 V 功放開到 95 以上容易削波破音
-pub const MAX_VOLUME: i32 = 90;
+/// 阻塞寫完 buf（喇叭）。音量超過 100 時先數位放大再軟限幅
+pub fn write(buf: &[i16]) -> Result<()> {
+    let g = BOOST_Q8.load(Relaxed);
+    if g == 256 {
+        return write_raw(buf);
+    }
+    let mut tmp = [0i16; 240];
+    for chunk in buf.chunks(tmp.len()) {
+        for (o, &x) in tmp.iter_mut().zip(chunk) {
+            *o = soft_clip((x as i32 * g) >> 8);
+        }
+        write_raw(&tmp[..chunk.len()])?;
+    }
+    Ok(())
+}
+
+/// 音量 0 到 120：0 到 100 由 codec（esp_codec_dev，超過 100 會被截掉）調整；
+/// 100 以上改成數位放大，每 10 加 3 dB（110 約 +3 dB、120 約 +6 dB），加上軟限幅避免硬削波
+pub const MAX_VOLUME: i32 = 120;
 
 pub fn set_volume(volume: i32) -> i32 {
     let v = volume.clamp(0, MAX_VOLUME);
     // SAFETY: init 之後呼叫
-    unsafe { sys::xz_audio_set_volume(v) };
+    unsafe { sys::xz_audio_set_volume(v.min(100)) };
+    let db = (v - 100).max(0) as f32 * 0.3;
+    BOOST_Q8.store((256.0 * 10f32.powf(db / 20.0)) as i32, Relaxed);
     v
 }
 

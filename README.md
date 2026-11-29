@@ -12,7 +12,7 @@
 | 語音對話 | OpenAI Realtime `gpt-realtime-2.1`，聲線 `marin`。上傳 8 kHz μ-law，下行 24 kHz PCM。轉文字（只用在 log）用 `gpt-transcribe` |
 | 網路查詢 | 模型呼叫 `web_search` 工具時，裝置另外呼叫 Responses API（`gpt-5.5` 加 web search），約 6 到 10 秒 |
 | 唱歌 | 清唱：說「唱某某歌」，裝置呼叫 `gpt-audio-1.5` 串流清唱，約 1 秒後開始。音樂盒：五首公版兒歌（小星星、兩隻老虎、生日快樂、小蜜蜂、瑪莉有隻小綿羊），旋律在裝置上即時合成，只有曲調 |
-| 裝置工具 | 查詢 Wi-Fi 與音量、調整音量、主人道別時結束對話 |
+| 裝置工具 | 查詢 Wi-Fi 與音量、調整音量（0 到 120，100 以上是數位加強）、主人道別時結束對話 |
 | 螢幕 | 128×64 單色 OLED。左邊全家福，右邊中文狀態；聆聽時有耳朵動畫，說話時有嘴巴動畫 |
 | 提示音與招呼 | 開機歡迎音、喚醒回應。待機太久會主動招呼，台詞依 `firmware/idle_lines.txt` 輪流，由 `gpt-audio-1.5` 念出；連不上網路時播內建的「有人在嗎～我是亮亮」 |
 | Wi-Fi | `device.env` 最多三組，另可從筆電用指令介面新增三組，開機時連訊號最強的一組 |
@@ -85,6 +85,7 @@ chmod 600 device.env
 | `OPENAI_SEARCH_MODEL` | 網路查詢用的模型，預設 `gpt-5.5` |
 | `WIFI_1_*` 到 `WIFI_3_*` | 最多三組 Wi-Fi。SSID 前後有空白要照實填，整個值用雙引號包起來 |
 | `IDLE_CALL_MINUTES`、`ACTIVE_HOURS` | 待機多久主動招呼（0 = 關閉），以及允許招呼的時段（台灣時間） |
+| `SPEAKER_VOLUME` | 開機音量 0 到 120，預設 110。0 到 100 由 codec 調整，100 以上數位放大（每 10 加 3 dB）並軟限幅，越大越容易失真 |
 | `KWS_THRESHOLD` | 喚醒詞門檻 0 到 255，預設 240（第二版模型）。越低越容易叫醒，也越容易誤觸發 |
 | `OPENAI_TRANSCRIBE_MODEL` | Realtime 裡的語音轉文字，預設 `gpt-transcribe`（`gpt-4o-mini-transcribe` 2027-02-26 停用） |
 | `GPT_AUDIO_MODEL` | 清唱與招呼台詞用的模型，預設 `gpt-audio-1.5` |
@@ -138,6 +139,7 @@ tools/ctl.sh wifi scan               # 附近的 AP
 tools/ctl.sh wifi add "新的 SSID"     # 密碼先找 device.env 同名的 WIFI_n，找不到會提示輸入
 tools/ctl.sh wifi list
 tools/ctl.sh wifi apply              # 重新開機，挑訊號最強的一組連線
+tools/ctl.sh volume 115              # 喇叭音量 0 到 120，重開機回到 SPEAKER_VOLUME
 tools/ctl.sh greet                   # 立刻念一句招呼台詞（測試用）
 tools/ctl.sh profile off             # 關掉雲端記憶（on 打開），存在裝置上，下一次對話生效
 tools/ctl.sh profile refresh         # 手機改了試算表（個性或記憶）後，立刻重新讀

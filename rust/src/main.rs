@@ -131,6 +131,7 @@ fn run() -> Result<()> {
     let nvs = EspDefaultNvsPartition::take()?;
 
     audio::init(70, 30.0)?;
+    audio::set_volume(config::SPEAKER_VOLUME);
     let display = match display::Display::new(0xCF) {
         Ok(d) => Some(d),
         Err(e) => {
@@ -170,7 +171,7 @@ fn run() -> Result<()> {
         speaking: AtomicBool::new(false),
         last_play_ms: AtomicU32::new(0),
         mic_resume_ms: AtomicU32::new(0),
-        volume: AtomicI32::new(70),
+        volume: AtomicI32::new(config::SPEAKER_VOLUME),
         ssid,
         session: Mutex::new(None),
         standby: AtomicBool::new(true),

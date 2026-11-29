@@ -175,6 +175,7 @@ impl Ctl {
                     "ip": ip,
                     "ssid": self.shared.ssid.trim(),
                     "rssi": tools::wifi_rssi(),
+                    "volume": self.shared.volume.load(Relaxed),
                     "free_heap": free,
                     "min_heap": min,
                     "uptime_s": now_ms() / 1000,
@@ -239,6 +240,13 @@ impl Ctl {
                 let Some(screen) = Screen::from_name(name) else { bail!("不認得的畫面 {name}") };
                 self.ui.show(screen);
                 json!({"ok": true})
+            }
+            // 喇叭音量 0 到 120（100 以上是數位加強）；重開機回到 device.env 的 SPEAKER_VOLUME
+            "volume" => {
+                let v = req["value"].as_i64().ok_or_else(|| anyhow::anyhow!("缺少 value（0 到 120）"))? as i32;
+                let v = crate::audio::set_volume(v);
+                self.shared.volume.store(v, Relaxed);
+                json!({"ok": true, "volume": v})
             }
             // 雲端記憶開關：關掉時對話只用韌體內建的指示與個性，也不提供 memory 工具
             "profile.mode" => {

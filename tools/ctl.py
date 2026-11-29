@@ -8,6 +8,7 @@
   wifi remove <SSID>     刪除一組
   wifi apply             重新開機，用新清單連線
   reboot                 重新開機
+  volume <0-120>         喇叭音量，100 以上是數位加強（重開機回到 device.env 的 SPEAKER_VOLUME）
   greet                  立刻做一次待機招呼（測試台詞），對話中不做
   profile refresh        立刻重新讀雲端個性與記憶（手機改了試算表之後）
   profile on|off         開關雲端記憶（存在裝置上，重開機也記得；下一次對話生效）
@@ -108,6 +109,8 @@ def main():
         req = {"cmd": "status"}
     elif words == ["reboot"]:
         req = {"cmd": "reboot"}
+    elif words[:1] == ["volume"] and len(words) == 2 and words[1].isdigit():
+        req = {"cmd": "volume", "value": int(words[1])}
     elif words == ["greet"]:
         req = {"cmd": "greet"}
     elif words == ["profile", "refresh"]:
