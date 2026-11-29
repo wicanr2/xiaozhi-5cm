@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2040 1662" width="2040" height="1662" role="img" aria-label="亮亮一輪對話的通訊時序" font-family="Noto Sans TC, Noto Sans CJK TC, PingFang TC, Microsoft JhengHei, sans-serif">
+<title>亮亮一輪對話的通訊時序</title>
+<desc>從喚醒詞觸發、連上 OpenAI Realtime、一問一答、網路查詢、唱歌到結束對話，各執行緒與雲端服務之間傳遞的訊息與順序。</desc>
+<defs><marker id="ae" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#111111"/></marker></defs>
+<rect width="2040" height="1662" fill="#ffffff"/>
+<rect x="20" y="150" width="2000" height="366" fill="#f7f7f2" stroke="#d8d6c8" stroke-width="1"/>
+<rect x="20" y="516" width="2000" height="366" fill="#ffffff" stroke="#d8d6c8" stroke-width="1"/>
+<rect x="20" y="882" width="2000" height="320" fill="#f7f7f2" stroke="#d8d6c8" stroke-width="1"/>
+<rect x="20" y="1202" width="2000" height="228" fill="#ffffff" stroke="#d8d6c8" stroke-width="1"/>
+<rect x="20" y="1430" width="2000" height="182" fill="#f7f7f2" stroke="#d8d6c8" stroke-width="1"/>
+<line x1="120" y1="104" x2="120" y2="1632" stroke="#9a9890" stroke-width="1.6" stroke-dasharray="7 6"/>
+<rect x="12" y="30" width="216" height="74" rx="14" fill="#f6cfcf" stroke="#111111" stroke-width="2.4"/>
+<text x="120.0" y="55" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">主人</text>
+<line x1="365" y1="104" x2="365" y2="1632" stroke="#9a9890" stroke-width="1.6" stroke-dasharray="7 6"/>
+<rect x="257" y="30" width="216" height="74" rx="14" fill="#f5cdf3" stroke="#111111" stroke-width="2.4"/>
+<text x="365.0" y="55" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">麥克風執行緒</text>
+<text x="365.0" y="75" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">mic・6 KB</text>
+<line x1="610" y1="104" x2="610" y2="1632" stroke="#9a9890" stroke-width="1.6" stroke-dasharray="7 6"/>
+<rect x="502" y="30" width="216" height="74" rx="14" fill="#f5cdf3" stroke="#111111" stroke-width="2.4"/>
+<text x="610.0" y="55" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">播放執行緒</text>
+<text x="610.0" y="75" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">player・3 KB</text>
+<line x1="860" y1="104" x2="860" y2="1632" stroke="#9a9890" stroke-width="1.6" stroke-dasharray="7 6"/>
+<rect x="752" y="30" width="216" height="74" rx="14" fill="#fbf5a6" stroke="#111111" stroke-width="2.4"/>
+<text x="860.0" y="55" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">主執行緒</text>
+<text x="860.0" y="75" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">狀態機、對話流程</text>
+<line x1="1110" y1="104" x2="1110" y2="1632" stroke="#9a9890" stroke-width="1.6" stroke-dasharray="7 6"/>
+<rect x="1002" y="30" width="216" height="74" rx="14" fill="#fbf5a6" stroke="#111111" stroke-width="2.4"/>
+<text x="1110.0" y="55" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">查詢執行緒</text>
+<text x="1110.0" y="75" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">search・7 KB</text>
+<line x1="1360" y1="104" x2="1360" y2="1632" stroke="#9a9890" stroke-width="1.6" stroke-dasharray="7 6"/>
+<rect x="1252" y="30" width="216" height="74" rx="14" fill="#fbf5a6" stroke="#111111" stroke-width="2.4"/>
+<text x="1360.0" y="55" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">WebSocket task</text>
+<text x="1360.0" y="75" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">esp_websocket（C）</text>
+<line x1="1620" y1="104" x2="1620" y2="1632" stroke="#9a9890" stroke-width="1.6" stroke-dasharray="7 6"/>
+<rect x="1512" y="30" width="216" height="74" rx="14" fill="#f6cfcf" stroke="#111111" stroke-width="2.4"/>
+<text x="1620.0" y="55" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">OpenAI Realtime</text>
+<text x="1620.0" y="75" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">gpt-realtime-2.1</text>
+<line x1="1890" y1="104" x2="1890" y2="1632" stroke="#9a9890" stroke-width="1.6" stroke-dasharray="7 6"/>
+<rect x="1782" y="30" width="216" height="74" rx="14" fill="#f6cfcf" stroke="#111111" stroke-width="2.4"/>
+<text x="1890.0" y="55" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">OpenAI Responses</text>
+<text x="1890.0" y="75" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">gpt-5.5 + web search</text>
+<text x="36" y="178" font-size="17" fill="#7a7830" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">1. 待機與喚醒</text>
+<text x="36" y="544" font-size="17" fill="#7a7830" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">2. 一問一答</text>
+<text x="36" y="910" font-size="17" fill="#7a7830" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">3. 網路查詢</text>
+<text x="36" y="1230" font-size="17" fill="#7a7830" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">4. 唱歌</text>
+<text x="36" y="1458" font-size="17" fill="#7a7830" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">5. 結束</text>
+<line x1="120" y1="222.52" x2="359" y2="222.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="242.5" y="214.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">1  「你好亮亮」</text>
+<line x1="365" y1="268.52" x2="854" y2="268.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="612.5" y="260.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">2  喚醒詞連續 3 次超過門檻</text>
+<line x1="860" y1="314.52" x2="616" y2="314.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="735.0" y="306.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">3  Job::Clip：播放喚醒提示音</text>
+<line x1="860" y1="360.52" x2="371" y2="360.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="612.5" y="352.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">4  standby=false：釋放喚醒詞 arena</text>
+<line x1="860" y1="406.52" x2="1354" y2="406.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="1110.0" y="398.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">5  建立 WebSocket（TLS，約 3.5 秒）</text>
+<line x1="1360" y1="452.52" x2="1614" y2="452.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="1490.0" y="444.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">6  session.update：指示、聲線、工具</text>
+<line x1="1620" y1="498.52" x2="866" y2="498.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="1240.0" y="490.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">7  session.updated → 畫面「聆聽中」</text>
+<line x1="120" y1="588.52" x2="359" y2="588.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="242.5" y="580.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">8  問句</text>
+<line x1="365" y1="634.52" x2="1614" y2="634.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="992.5" y="626.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">9  input_audio_buffer.append：8 kHz μ-law，每 60 ms（經 WebSocket）</text>
+<line x1="1620" y1="680.52" x2="866" y2="680.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="1240.0" y="672.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">10  轉錄、response.created → 畫面「說話中」</text>
+<line x1="1620" y1="726.52" x2="1366" y2="726.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="1490.0" y="718.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">11  response.output_audio.delta，一則約 25 KB</text>
+<line x1="1360" y1="772.52" x2="616" y2="772.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="985.0" y="764.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">12  邊收邊解碼，每 60 ms 一塊（try_send，滿了就等）</text>
+<line x1="610" y1="818.52" x2="126" y2="818.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="365.0" y="810.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">13  喇叭播放</text>
+<line x1="1620" y1="864.52" x2="866" y2="864.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="1240.0" y="856.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">14  response.done；播完 0.5 秒後回到聆聽</text>
+<line x1="1620" y1="954.52" x2="866" y2="954.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="1240.0" y="946.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">15  「我查一下」+ function_call web_search</text>
+<line x1="860" y1="1000.52" x2="1104" y2="1000.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="985.0" y="992.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">16  SearchJob</text>
+<line x1="1110" y1="1046.52" x2="1884" y2="1046.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="1500.0" y="1038.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">17  POST /v1/responses（stream，web search）</text>
+<line x1="1890" y1="1092.52" x2="1116" y2="1092.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="1500.0" y="1084.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">18  output_text.delta，約 6 到 10 秒</text>
+<line x1="1110" y1="1138.52" x2="1614" y2="1138.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="1365.0" y="1130.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">19  function_call_output + response.create（經 WebSocket）</text>
+<line x1="1620" y1="1184.52" x2="616" y2="1184.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="1115.0" y="1176.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">20  回答語音（經 WebSocket task）</text>
+<line x1="1620" y1="1274.52" x2="866" y2="1274.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="1240.0" y="1266.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">21  「我來唱小星星給你聽」+ function_call sing</text>
+<path d="M860 1312.52 L920 1312.52 L920 1334.52 L864 1334.52" fill="none" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="932" y="1328.52" font-size="14" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">22  等這句播完，music::play 合成約 29 秒</text>
+<line x1="860" y1="1366.52" x2="126" y2="1366.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="490.0" y="1358.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">23  音樂盒旋律（主執行緒直接寫 I2S）</text>
+<line x1="860" y1="1412.52" x2="1614" y2="1412.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="1240.0" y="1404.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">24  function_call_output → 模型問主人喜不喜歡</text>
+<line x1="1620" y1="1502.52" x2="866" y2="1502.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="1240.0" y="1494.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">25  主人道別：function_call end_conversation（或閒置 15 秒）</text>
+<line x1="860" y1="1548.52" x2="1354" y2="1548.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="1110.0" y="1540.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">26  關閉連線，釋放 TLS 與緩衝</text>
+<line x1="860" y1="1594.52" x2="371" y2="1594.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="612.5" y="1586.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">27  standby=true：配置回喚醒詞 arena → 全家福待機</text>
+</svg>

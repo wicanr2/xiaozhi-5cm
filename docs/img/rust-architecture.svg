@@ -1,0 +1,226 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2040 1640" width="2040" height="1640" role="img" aria-label="亮亮 Rust 韌體模組與資訊流" font-family="Noto Sans TC, Noto Sans CJK TC, PingFang TC, Microsoft JhengHei, sans-serif">
+<title>亮亮 Rust 韌體模組與資訊流</title>
+<desc>ESP32-C3 上的 Rust 韌體：麥克風經重取樣進喚醒詞模型，觸發後對話流程經 WebSocket 連 OpenAI Realtime，下行語音由播放執行緒寫進音訊驅動；網路查詢由常駐執行緒呼叫 Responses API；畫面、Wi-Fi 指令介面與錄音埠各自常駐。每個模組標出所在執行緒與 stack 大小。</desc>
+<defs><marker id="ae" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#111111"/></marker></defs>
+<rect width="2040" height="1640" fill="#ffffff"/>
+<rect x="60" y="140" width="1925" height="1190" fill="none" stroke="#a3a03f" stroke-width="3" stroke-dasharray="26 14"/>
+<text x="440" y="182" font-size="25" fill="#a3a03f" text-anchor="start" font-weight="bold">亮亮韌體</text>
+<text x="440" y="208" font-size="16" fill="#a3a03f" text-anchor="start" font-weight="bold">ESP32-C3，Rust std、ESP-IDF v6.1</text>
+<rect x="72" y="380" width="300" height="704" fill="none" stroke="#a3a03f" stroke-width="2.4" stroke-dasharray="10 7"/>
+<text x="222" y="405" font-size="15" fill="#111111" text-anchor="middle" font-weight="bold">系統服務（開機時建立）</text>
+<rect x="86" y="28" width="272" height="76" rx="14" fill="#dbe7fb" stroke="#111111" stroke-width="2.4"/>
+<text x="222.0" y="53" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">筆電：開發與管理</text>
+<text x="222.0" y="73" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">tools/ctl.sh、錄音、序列埠 log</text>
+<rect x="790" y="28" width="380" height="76" rx="14" fill="#f6cfcf" stroke="#111111" stroke-width="2.4"/>
+<text x="980.0" y="53" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">OpenAI Realtime API</text>
+<text x="980.0" y="73" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">gpt-realtime-2.1，聲線 marin</text>
+<rect x="1600" y="28" width="300" height="76" rx="14" fill="#f6cfcf" stroke="#111111" stroke-width="2.4"/>
+<text x="1750.0" y="53" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">OpenAI Responses API</text>
+<text x="1750.0" y="73" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">gpt-5.5，web search</text>
+<rect x="86" y="420" width="272" height="100" rx="14" fill="#fbf5a6" stroke="#111111" stroke-width="2.4"/>
+<text x="222.0" y="445" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">Wi-Fi 指令介面</text>
+<text x="222.0" y="465" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">ctl.rs、mDNS liangliang.local</text>
+<rect x="155.9" y="492" width="132.2" height="21" rx="10.5" fill="#dbe7fb" stroke="#4b4a46" stroke-width="1"/>
+<text x="222.0" y="507.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">執行緒 ctl・5 KB</text>
+<rect x="86" y="530" width="272" height="100" rx="14" fill="#fbf5a6" stroke="#111111" stroke-width="2.4"/>
+<text x="222.0" y="555" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">錄音埠</text>
+<text x="222.0" y="575" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">record.rs，TCP 9000</text>
+<rect x="145.0" y="602" width="154.1" height="21" rx="10.5" fill="#dbe7fb" stroke="#4b4a46" stroke-width="1"/>
+<text x="222.0" y="617.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">執行緒 record・4 KB</text>
+<rect x="86" y="640" width="272" height="100" rx="14" fill="#fbf5a6" stroke="#111111" stroke-width="2.4"/>
+<text x="222.0" y="665" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">Wi-Fi 連線</text>
+<text x="222.0" y="685" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">wifi.rs，清單在 NVS 與 device.env</text>
+<rect x="159.0" y="712" width="126.0" height="21" rx="10.5" fill="#fbe9d8" stroke="#4b4a46" stroke-width="1"/>
+<text x="222.0" y="727.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">開機時挑訊號最強</text>
+<rect x="86" y="750" width="272" height="100" rx="14" fill="#fbf5a6" stroke="#111111" stroke-width="2.4"/>
+<text x="222.0" y="775" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">紀錄輸出</text>
+<text x="222.0" y="795" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">EspLogger、log_heap</text>
+<rect x="166.0" y="822" width="112.0" height="21" rx="10.5" fill="#fbe9d8" stroke="#4b4a46" stroke-width="1"/>
+<text x="222.0" y="837.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">序列埠 115200</text>
+<rect x="86" y="860" width="272" height="100" rx="14" fill="#ececec" stroke="#111111" stroke-width="2.4"/>
+<text x="222.0" y="885" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">heap 診斷</text>
+<text x="222.0" y="905" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">heapwalk.rs</text>
+<rect x="147.8" y="932" width="148.4" height="21" rx="10.5" fill="#fbe9d8" stroke="#4b4a46" stroke-width="1"/>
+<text x="222.0" y="947.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">HEAP_WALK=1 才執行</text>
+<rect x="86" y="970" width="272" height="100" rx="14" fill="#ececec" stroke="#111111" stroke-width="2.4"/>
+<text x="222.0" y="995" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">編譯時設定</text>
+<text x="222.0" y="1015" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">build.rs 產生 config.rs</text>
+<rect x="109.9" y="1042" width="224.3" height="21" rx="10.5" fill="#fbe9d8" stroke="#4b4a46" stroke-width="1"/>
+<text x="222.0" y="1057.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">device.env、instructions.txt</text>
+<rect x="440" y="390" width="270" height="110" rx="14" fill="#fbf5a6" stroke="#111111" stroke-width="2.4"/>
+<text x="575.0" y="415" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">開機與待機狀態機</text>
+<text x="575.0" y="435" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">main.rs</text>
+<text x="575.0" y="454" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">待機、觸發、主動招呼</text>
+<rect x="516.9" y="472" width="116.1" height="21" rx="10.5" fill="#dbe7fb" stroke="#4b4a46" stroke-width="1"/>
+<text x="575.0" y="487.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">主執行緒・8 KB</text>
+<rect x="440" y="590" width="270" height="110" rx="14" fill="#f5cdf3" stroke="#111111" stroke-width="2.4"/>
+<text x="575.0" y="615" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">喚醒詞「你好亮亮」</text>
+<text x="575.0" y="635" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">kws.rs、xz_kws（TFLite Micro）</text>
+<text x="575.0" y="654" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">每 100 ms 推論一次</text>
+<rect x="485.0" y="672" width="180.1" height="21" rx="10.5" fill="#fbe9d8" stroke="#4b4a46" stroke-width="1"/>
+<text x="575.0" y="687.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">arena 23 KB，對話前釋放</text>
+<rect x="440" y="790" width="270" height="110" rx="14" fill="#f5cdf3" stroke="#111111" stroke-width="2.4"/>
+<text x="575.0" y="815" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">24→16 kHz 重取樣</text>
+<text x="575.0" y="835" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">resample.rs</text>
+<text x="575.0" y="854" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">36 階 FIR</text>
+<rect x="525.0" y="872" width="100.0" height="21" rx="10.5" fill="#fbe9d8" stroke="#4b4a46" stroke-width="1"/>
+<text x="575.0" y="887.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">待機或錄音時</text>
+<rect x="440" y="990" width="270" height="110" rx="14" fill="#f5cdf3" stroke="#111111" stroke-width="2.4"/>
+<text x="575.0" y="1015" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">麥克風處理</text>
+<text x="575.0" y="1035" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">main.rs spawn_mic</text>
+<text x="575.0" y="1054" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">每 60 ms 讀 1440 點</text>
+<rect x="508.9" y="1072" width="132.2" height="21" rx="10.5" fill="#dbe7fb" stroke="#4b4a46" stroke-width="1"/>
+<text x="575.0" y="1087.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">執行緒 mic・6 KB</text>
+<rect x="790" y="190" width="380" height="110" rx="14" fill="#fbf5a6" stroke="#111111" stroke-width="2.4"/>
+<text x="980.0" y="215" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">Realtime 連線</text>
+<text x="980.0" y="235" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">realtime.rs</text>
+<text x="980.0" y="254" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">WebSocket over TLS，語音 delta 邊收邊解碼</text>
+<rect x="865.8" y="272" width="228.4" height="21" rx="10.5" fill="#dbe7fb" stroke="#4b4a46" stroke-width="1"/>
+<text x="980.0" y="287.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">esp_websocket task（C）・8 KB</text>
+<rect x="790" y="390" width="380" height="110" rx="14" fill="#fbf5a6" stroke="#111111" stroke-width="2.4"/>
+<text x="980.0" y="415" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">對話流程</text>
+<text x="980.0" y="435" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">session.rs</text>
+<text x="980.0" y="454" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">聆聽與說話切換，閒置 15 秒或道別就結束</text>
+<rect x="943.0" y="472" width="74.0" height="21" rx="10.5" fill="#dbe7fb" stroke="#4b4a46" stroke-width="1"/>
+<text x="980.0" y="487.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">主執行緒</text>
+<rect x="790" y="990" width="380" height="110" rx="14" fill="#f5cdf3" stroke="#111111" stroke-width="2.4"/>
+<text x="980.0" y="1015" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">24→8 kHz μ-law</text>
+<text x="980.0" y="1035" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">g711.rs</text>
+<text x="980.0" y="1054" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">[1 2 2 1]/6 低通後取樣</text>
+<rect x="930.0" y="1072" width="100.0" height="21" rx="10.5" fill="#fbe9d8" stroke="#4b4a46" stroke-width="1"/>
+<text x="980.0" y="1087.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">聆聽中才上傳</text>
+<rect x="1250" y="390" width="280" height="110" rx="14" fill="#fbf5a6" stroke="#111111" stroke-width="2.4"/>
+<text x="1390.0" y="415" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">本機工具</text>
+<text x="1390.0" y="435" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">tools.rs</text>
+<text x="1390.0" y="454" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">裝置狀態、音量、結束對話</text>
+<rect x="1353.0" y="472" width="74.0" height="21" rx="10.5" fill="#fbe9d8" stroke="#4b4a46" stroke-width="1"/>
+<text x="1390.0" y="487.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">立即回填</text>
+<rect x="1250" y="590" width="280" height="110" rx="14" fill="#f5cdf3" stroke="#111111" stroke-width="2.4"/>
+<text x="1390.0" y="615" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">播放</text>
+<text x="1390.0" y="635" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">player.rs</text>
+<text x="1390.0" y="654" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">提示音與下行語音</text>
+<rect x="1313.0" y="672" width="154.1" height="21" rx="10.5" fill="#dbe7fb" stroke="#4b4a46" stroke-width="1"/>
+<text x="1390.0" y="687.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">執行緒 player・3 KB</text>
+<rect x="1600" y="190" width="300" height="110" rx="14" fill="#fbf5a6" stroke="#111111" stroke-width="2.4"/>
+<text x="1750.0" y="215" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">網路查詢</text>
+<text x="1750.0" y="235" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">web.rs、spawn_searcher</text>
+<text x="1750.0" y="254" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">SSE 串流，回答兩句 80 字內</text>
+<rect x="1673.0" y="272" width="154.1" height="21" rx="10.5" fill="#dbe7fb" stroke="#4b4a46" stroke-width="1"/>
+<text x="1750.0" y="287.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">執行緒 search・7 KB</text>
+<rect x="1600" y="390" width="300" height="110" rx="14" fill="#fbf5a6" stroke="#111111" stroke-width="2.4"/>
+<text x="1750.0" y="415" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">音樂盒</text>
+<text x="1750.0" y="435" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">music.rs</text>
+<text x="1750.0" y="454" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">五首兒歌，整數即時合成</text>
+<rect x="1693.5" y="472" width="113.0" height="21" rx="10.5" fill="#fbe9d8" stroke="#4b4a46" stroke-width="1"/>
+<text x="1750.0" y="487.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">在主執行緒播放</text>
+<rect x="1600" y="590" width="300" height="110" rx="14" fill="#d4efd0" stroke="#111111" stroke-width="2.4"/>
+<text x="1750.0" y="615" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">畫面</text>
+<text x="1750.0" y="635" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">ui.rs、display.rs</text>
+<text x="1750.0" y="654" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">中文字形、聆聽與說話動畫</text>
+<rect x="1687.5" y="672" width="125.0" height="21" rx="10.5" fill="#dbe7fb" stroke="#4b4a46" stroke-width="1"/>
+<text x="1750.0" y="687.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">執行緒 ui・4 KB</text>
+<rect x="790" y="1180" width="740" height="100" rx="14" fill="#fbf5a6" stroke="#111111" stroke-width="2.4"/>
+<text x="1160.0" y="1205" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">音訊驅動</text>
+<text x="1160.0" y="1225" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">audio.rs、xz_audio（C）</text>
+<rect x="1039.3" y="1252" width="241.4" height="21" rx="10.5" fill="#fbe9d8" stroke="#4b4a46" stroke-width="1"/>
+<text x="1160.0" y="1267.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">ES8311 codec，I2S 全雙工 24 kHz</text>
+<rect x="86" y="1380" width="272" height="76" rx="14" fill="#bfe3e6" stroke="#111111" stroke-width="2.4"/>
+<text x="222.0" y="1405" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">USB 序列埠</text>
+<text x="222.0" y="1425" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">log 送到筆電</text>
+<rect x="830" y="1380" width="220" height="76" rx="14" fill="#bfe3e6" stroke="#111111" stroke-width="2.4"/>
+<text x="940.0" y="1405" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">麥克風</text>
+<text x="940.0" y="1425" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">ES8311 ADC</text>
+<rect x="1270" y="1380" width="220" height="76" rx="14" fill="#bfe3e6" stroke="#111111" stroke-width="2.4"/>
+<text x="1380.0" y="1405" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">喇叭</text>
+<text x="1380.0" y="1425" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">ES8311 DAC、功放</text>
+<rect x="1620" y="1380" width="260" height="76" rx="14" fill="#bfe3e6" stroke="#111111" stroke-width="2.4"/>
+<text x="1750.0" y="1405" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">OLED 128×64</text>
+<text x="1750.0" y="1425" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">SSD1306，I2C</text>
+<rect x="990" y="1500" width="320" height="66" rx="14" fill="#f6cfcf" stroke="#111111" stroke-width="2.4"/>
+<text x="1150.0" y="1525" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">主人</text>
+<text x="1150.0" y="1545" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">說話、聽回答</text>
+<path d="M112 104 L112 420" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M326 420 L326 104" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M358 580 L400 580 L400 122 L348 122 L348 104" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M440 830 L415 830 L415 610 L358 610" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M86 800 L78 800 L78 1364 L120 1364 L120 1380" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M940 1380 L940 1280" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M1380 1280 L1380 1380" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M1030 1500 L1030 1456" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M1285 1456 L1285 1500" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M830 1180 L830 1140 L575 1140 L575 1100" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M575 990 L575 900" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M575 790 L575 700" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M500 590 L500 500" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M640 500 L640 590" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M710 1045 L790 1045" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M1170 1045 L1205 1045 L1205 245 L1170 245" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M900 190 L900 104" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M1060 104 L1060 190" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M930 300 L930 390" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M1080 390 L1080 300" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M1170 215 L1225 215 L1225 560 L1390 560 L1390 590" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M1170 425 L1199 425 A6 6 0 0 1 1211 425 L1219 425 A6 6 0 0 1 1231 425 L1250 425" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M1250 470 L1231 470 A6 6 0 0 0 1219 470 L1211 470 A6 6 0 0 0 1199 470 L1170 470" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M1140 390 L1140 340 L1199 340 A6 6 0 0 1 1211 340 L1219 340 A6 6 0 0 1 1231 340 L1650 340 L1650 300" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M1700 190 L1700 104" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M1800 104 L1800 190" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M1600 275 L1231 275 A6 6 0 0 0 1219 275 L1211 275 A6 6 0 0 0 1199 275 L1170 275" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M1530 445 L1600 445" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M1900 445 L1938 445 L1938 1230 L1756 1230 A6 6 0 0 0 1744 1230 L1530 1230" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M1390 700 L1390 1180" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M690 500 L690 575 L1199 575 A6 6 0 0 1 1211 575 L1300 575 L1300 590" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M1150 500 L1150 525 L1199 525 A6 6 0 0 1 1211 525 L1219 525 A6 6 0 0 1 1231 525 L1570 525 L1570 645 L1600 645" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M1750 700 L1750 1380" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M710 430 L790 430" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<path d="M790 472 L710 472" fill="none" stroke="#111111" stroke-width="2.2" marker-end="url(#ae)"/>
+<text x="120" y="250" font-size="13.5" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">JSON 指令</text>
+<text x="334" y="300" font-size="13.5" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">回應</text>
+<text x="408" y="330" font-size="13.5" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">16 kHz PCM</text>
+<text x="948" y="1336" font-size="13.5" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">I2S 輸入</text>
+<text x="1388" y="1336" font-size="13.5" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">I2S 輸出</text>
+<text x="1038" y="1484" font-size="13.5" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">說話</text>
+<text x="1293" y="1484" font-size="13.5" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">聽</text>
+<text x="700" y="1132" font-size="13.5" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">24 kHz PCM</text>
+<text x="583" y="950" font-size="13.5" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">24 kHz</text>
+<text x="583" y="750" font-size="13.5" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">16 kHz</text>
+<text x="508" y="548" font-size="13.5" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">喚醒</text>
+<text x="648" y="538" font-size="13.5" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">釋放／恢復 arena</text>
+<text x="750" y="1036" font-size="13.5" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">聆聽中</text>
+<text x="1213" y="745" font-size="13.5" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">μ-law 上傳</text>
+<text x="892" y="126" font-size="13.5" fill="#111111" text-anchor="end" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">session.update、音訊上傳</text>
+<text x="1068" y="126" font-size="13.5" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">事件、語音 delta</text>
+<text x="922" y="350" font-size="13.5" fill="#111111" text-anchor="end" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">事件</text>
+<text x="1072" y="350" font-size="13.5" fill="#111111" text-anchor="end" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">工具結果、清空輸入</text>
+<text x="1310" y="552" font-size="13.5" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">語音區塊（try_send）</text>
+<text x="1212" y="417" font-size="13.5" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">呼叫</text>
+<text x="1212" y="462" font-size="13.5" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">結果</text>
+<text x="1430" y="332" font-size="13.5" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">SearchJob</text>
+<text x="1692" y="126" font-size="13.5" fill="#111111" text-anchor="end" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">HTTPS 請求</text>
+<text x="1808" y="126" font-size="13.5" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">SSE 文字</text>
+<text x="1430" y="267" font-size="13.5" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">查詢結果回填</text>
+<text x="1565" y="437" font-size="13.5" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">sing</text>
+<text x="1930" y="880" font-size="13.5" fill="#111111" text-anchor="end" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">合成 PCM</text>
+<text x="1398" y="940" font-size="13.5" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">24 kHz PCM</text>
+<text x="1000" y="567" font-size="13.5" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Job::Clip（提示音）</text>
+<text x="1400" y="517" font-size="13.5" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Ui::show（聆聽、說話、唱歌）</text>
+<text x="1758" y="1000" font-size="13.5" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">I2C，每張 1 KB</text>
+<text x="750" y="422" font-size="13.5" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">開始</text>
+<text x="750" y="464" font-size="13.5" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">結束原因</text>
+<rect x="86" y="1585" width="26" height="18" rx="4" fill="#fbf5a6" stroke="#111111" stroke-width="1.4"/>
+<text x="120" y="1600" font-size="14" fill="#111111" text-anchor="start" font-weight="normal">對話、網路、系統服務</text>
+<rect x="294" y="1585" width="26" height="18" rx="4" fill="#f5cdf3" stroke="#111111" stroke-width="1.4"/>
+<text x="328" y="1600" font-size="14" fill="#111111" text-anchor="start" font-weight="normal">即時音訊路徑</text>
+<rect x="446" y="1585" width="26" height="18" rx="4" fill="#d4efd0" stroke="#111111" stroke-width="1.4"/>
+<text x="480" y="1600" font-size="14" fill="#111111" text-anchor="start" font-weight="normal">畫面</text>
+<rect x="542" y="1585" width="26" height="18" rx="4" fill="#ececec" stroke="#111111" stroke-width="1.4"/>
+<text x="576" y="1600" font-size="14" fill="#111111" text-anchor="start" font-weight="normal">設定與診斷</text>
+<rect x="680" y="1585" width="26" height="18" rx="4" fill="#bfe3e6" stroke="#111111" stroke-width="1.4"/>
+<text x="714" y="1600" font-size="14" fill="#111111" text-anchor="start" font-weight="normal">硬體</text>
+<rect x="776" y="1585" width="26" height="18" rx="4" fill="#f6cfcf" stroke="#111111" stroke-width="1.4"/>
+<text x="810" y="1600" font-size="14" fill="#111111" text-anchor="start" font-weight="normal">雲端與主人</text>
+<rect x="914" y="1585" width="26" height="18" rx="4" fill="#dbe7fb" stroke="#111111" stroke-width="1.4"/>
+<text x="948" y="1600" font-size="14" fill="#111111" text-anchor="start" font-weight="normal">筆電</text>
+<rect x="1010" y="1585" width="44" height="18" rx="9" fill="#dbe7fb" stroke="#4b4a46" stroke-width="1"/>
+<text x="1062" y="1600" font-size="14" fill="#111111" text-anchor="start" font-weight="normal">所在執行緒與 stack；所有執行緒開機時建立，對話中不新建</text>
+</svg>

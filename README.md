@@ -20,14 +20,7 @@
 
 ## 架構
 
-```
-           麥克風 ─▶ 24 kHz ─┬─▶ 16 kHz ─▶ 喚醒詞模型（待機時）
-                              └─▶ 8 kHz μ-law ─┐（對話中）
-ESP32-C3                                       ▼
-（Rust 韌體）  喇叭 ◀─ 24 kHz PCM ◀──── WebSocket（TLS）──▶ OpenAI Realtime
-                                                │ 工具呼叫 web_search
-                                                └──── HTTPS（SSE）──▶ OpenAI Responses API
-```
+<p align="center"><img src="docs/img/rust-architecture.svg" width="100%" alt="亮亮 Rust 韌體模組與資訊流：麥克風經重取樣進喚醒詞模型，觸發後對話流程經 WebSocket 連 OpenAI Realtime，下行語音由播放執行緒寫進音訊驅動；網路查詢、畫面、Wi-Fi 指令介面與錄音埠各自常駐，每個模組標出所在執行緒與 stack"></p>
 
 金鑰和 Wi-Fi 帳密在編譯時從 `device.env` 寫進韌體。裝置開機後只需要 Wi-Fi，USB 只在燒錄和看 log 時用到，平常可以改用充電頭或行動電源供電。
 
@@ -40,8 +33,16 @@ ESP32-C3                                       ▼
 | 播放 | 把喚醒提示音與下行語音寫進 I2S |
 | 畫面 | 切換畫面，聆聽與說話時每 220 ms 換一張動畫 |
 | 網路查詢 | 呼叫 Responses API，結果回填給 Realtime |
+| Wi-Fi 指令介面 | TCP 9001，一次服務一個連線 |
+| 錄音埠 | TCP 9000，筆電連上時串流 16 kHz PCM |
 
 C3 沒有 PSRAM，連上 Wi-Fi 後可用 heap 約 200 KB，TLS 連線與喚醒詞模型會搶這塊記憶體。所以對話開始前會先釋放喚醒詞模型的記憶體，對話結束後再配置回來。下行語音也是一邊收一邊解碼，不整則存下來。細節見 [docs/05-rust-plan.md](docs/05-rust-plan.md)。
+
+## 一輪對話怎麼走
+
+<p align="center"><img src="docs/img/rust-conversation.svg" width="100%" alt="一輪對話的通訊時序：喚醒、連上 OpenAI Realtime、一問一答、網路查詢、唱歌、結束對話，各執行緒與雲端服務之間的訊息"></p>
+
+圖由 `tools/diagrams/gen_rust_diagrams.py` 產生，改模組或流程時改腳本再重新產生。
 
 ## 實測數字
 
