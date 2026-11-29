@@ -81,7 +81,7 @@ fn main() {
     fs::write(out_dir.join("config.rs"), out).unwrap();
 
     // OLED 點陣：build.sh 產生在 target/generated/；沒有就放空檔（程式會略過）
-    for name in ["sun.raw", "family.raw", "kws.tflite", "glyphs.raw", "ear.raw", "talk.raw"] {
+    for name in ["sun.raw", "family.raw", "kws.tflite", "glyphs.raw", "ear.raw", "talk.raw", "note.raw"] {
         let src = PathBuf::from("target/generated").join(name);
         println!("cargo:rerun-if-changed={}", src.display());
         let data = fs::read(&src).unwrap_or_default();

@@ -18,6 +18,7 @@ mod config {
 mod display;
 mod g711;
 mod kws;
+mod music;
 mod realtime;
 mod record;
 mod resample;

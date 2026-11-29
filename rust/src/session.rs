@@ -10,7 +10,7 @@ use log::{info, warn};
 
 use crate::{
     audio, config,
-    g711, now_ms,
+    g711, music, now_ms,
     realtime::{self, log_heap, AudioChunk, Event, Realtime},
     tools,
     ui::{Screen, Ui},
@@ -65,6 +65,9 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
     let mut goodbye = false;
     let mut last_activity = now_ms();
     let mut speaking_since = 0u32;
+    // sing 工具：等「我來唱…」這句播完才開始播歌，播完才回填結果
+    let mut song: Option<(String, &'static music::Song)> = None;
+    let mut song_ready = false;
     let reason = loop {
         match rt.events.recv_timeout(Duration::from_millis(100)) {
             Ok(Event::SpeechStarted) => last_activity = now_ms(),
@@ -88,7 +91,18 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
             Ok(Event::FunctionCall { name, call_id, arguments }) => {
                 info!("工具 {name} {arguments}");
                 tool_pending = true;
-                if name == "web_search" {
+                if name == "sing" {
+                    let pick = serde_json::from_str::<serde_json::Value>(&arguments)
+                        .ok()
+                        .and_then(|a| a["song"].as_str().and_then(music::find));
+                    match pick {
+                        Some(s) => song = Some((call_id, s)),
+                        None => {
+                            let out = serde_json::json!({"error": "沒有這首歌", "songs": music::names()}).to_string();
+                            tools::reply(&sender, &call_id, &out)?;
+                        }
+                    }
+                } else if name == "web_search" {
                     ui.show(Screen::Searching);
                     tools::spawn_web_search(sender.clone(), call_id, arguments)?;
                 } else {
@@ -104,6 +118,7 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
                 if status != "completed" {
                     info!("回覆狀態 {status}");
                 }
+                song_ready |= song.is_some();
                 // cancelled（例如被當成插話）也要收尾，否則說話狀態會一直卡著；
                 // 若伺服器接著產生新回覆，ResponseCreated 會再進入說話狀態
                 if tool_pending && status != "cancelled" {
@@ -117,8 +132,25 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
             Ok(_) | Err(_) => {}
         }
 
+        // 唱歌：前一句說完、喇叭播完才開始，播完回填結果讓模型接話
+        if song_ready && now_ms().wrapping_sub(shared.last_play_ms.load(Relaxed)) > PLAYBACK_IDLE_MS {
+            song_ready = false;
+            if let Some((call_id, s)) = song.take() {
+                shared.speaking.store(true, Relaxed);
+                audio::enable_pa(true);
+                ui.show(Screen::Singing);
+                info!("播放兒歌「{}」約 {} 秒", s.name, music::seconds(s));
+                music::play(s, || shared.last_play_ms.store(now_ms(), Relaxed));
+                tools::reply(&sender, &call_id, &serde_json::json!({"ok": true, "played": s.name}).to_string())?;
+                // 等模型接話；收到 response.done 前不算回覆完成
+                response_done = false;
+                speaking_since = now_ms();
+                ui.show(Screen::Speaking);
+            }
+        }
         // 回覆收完且喇叭播完：道別就結束，否則回到聆聽
         if shared.speaking.load(Relaxed)
+            && song.is_none()
             && response_done
             && now_ms().wrapping_sub(shared.last_play_ms.load(Relaxed)) > PLAYBACK_IDLE_MS
         {
@@ -144,7 +176,7 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
             response_done = true;
             shared.last_play_ms.store(now_ms().wrapping_sub(PLAYBACK_IDLE_MS + 1), Relaxed);
         }
-        if !shared.speaking.load(Relaxed) && !tool_pending && now_ms().wrapping_sub(last_activity) > IDLE_END_MS {
+        if !shared.speaking.load(Relaxed) && !tool_pending && song.is_none() && now_ms().wrapping_sub(last_activity) > IDLE_END_MS {
             break EndReason::Idle;
         }
     };

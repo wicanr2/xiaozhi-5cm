@@ -11,6 +11,7 @@
 | 喚醒詞「你好亮亮」 | 自訓 int8 模型（22 KB），TensorFlow Lite Micro 在裝置上每 100 ms 推論一次 |
 | 語音對話 | OpenAI Realtime `gpt-realtime-2.1`，聲線 `marin`。上傳 8 kHz μ-law，下行 24 kHz PCM |
 | 網路查詢 | 模型呼叫 `web_search` 工具時，裝置另外呼叫 Responses API（`gpt-5.5` 加 web search），約 6 到 10 秒 |
+| 唱歌 | 音樂盒版的公版兒歌：小星星、兩隻老虎、生日快樂、小蜜蜂、瑪莉有隻小綿羊。旋律在裝置上即時合成，只有曲調 |
 | 裝置工具 | 查詢 Wi-Fi 與音量、調整音量、主人道別時結束對話 |
 | 螢幕 | 128×64 單色 OLED。左邊全家福，右邊中文狀態；聆聽時有耳朵動畫，說話時有嘴巴動畫 |
 | 提示音 | 開機歡迎音、喚醒回應；待機太久會主動說「有人在嗎～我是亮亮」 |
@@ -124,6 +125,7 @@ docker run --rm -it --device /dev/ttyACM0 --group-add dialout --user $(id -u):$(
 | 待機 | 左邊全家福，右邊「亮亮」與「待機中」 |
 | 聆聽中 | 右邊耳朵動畫，聲波一道道傳進耳朵 |
 | 說話中、查詢中 | 右邊嘴巴開合，聲波往外傳 |
+| 唱歌中 | 右邊音符上下跳動 |
 
 中文字型是 [Fusion Pixel Font](https://github.com/TakWolf/fusion-pixel-font) 12px 等寬台灣字形。`tools/scripts/make_oled_ui.py` 在編譯時只把 `rust/src/ui.rs` 字串裡用到的字轉成點陣，連同動畫一起放進韌體，字形表約 3.6 KB。
 
@@ -167,7 +169,7 @@ docker run --rm -it --device /dev/ttyACM0 --group-add dialout --user $(id -u):$(
 - 換 Wi-Fi 要改 `device.env` 後重新編譯燒錄。
 - 分割表只有一個 factory 分割區（約 2.9 MB），不支援 OTA，更新韌體要接 USB。
 - 板子上沒有 BOOT 鍵，只有電源開關，要開始對話只能說喚醒詞。韌體仍保留 GPIO9 按鍵的處理。
-- OpenAI 的語音模型多半會拒絕唱歌，請它唱歌時大多只會把歌詞念出來。
+- OpenAI 的語音模型多半會拒絕唱歌（實測 7 次只唱 1 次），所以唱歌改由裝置播音樂盒旋律。要加歌，在 `rust/src/music.rs` 用簡譜字串新增。
 
 ## 舊架構
 

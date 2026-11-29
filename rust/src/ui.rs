@@ -18,9 +18,10 @@ static SUN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sun.raw"));
 static FAMILY: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/family.raw"));
 /// 12px 字形表：每字 30 bytes（碼位 u32 LE、寬度、保留、12 列 × 2 bytes），依碼位排序
 static GLYPHS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/glyphs.raw"));
-/// 聆聽（耳朵）與說話（嘴巴）動畫，各 ANIM_FRAMES 張 ANIM_W x ANIM_H
+/// 聆聽（耳朵）、說話（嘴巴）與唱歌（音符）動畫，各 ANIM_FRAMES 張 ANIM_W x ANIM_H
 static EAR: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ear.raw"));
 static TALK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/talk.raw"));
+static NOTE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/note.raw"));
 
 const GLYPH_BYTES: usize = 30;
 const GLYPH_H: i32 = 12;
@@ -38,6 +39,7 @@ pub enum Screen {
     Listening,
     Speaking,
     Searching,
+    Singing,
     Error,
 }
 
@@ -51,6 +53,7 @@ impl Screen {
             Screen::Listening => "聆聽中",
             Screen::Speaking => "說話中",
             Screen::Searching => "查詢中",
+            Screen::Singing => "唱歌中",
             Screen::Error => "出錯了",
         }
     }
@@ -59,6 +62,7 @@ impl Screen {
         match self {
             Screen::Listening => Some(EAR),
             Screen::Speaking | Screen::Searching => Some(TALK),
+            Screen::Singing => Some(NOTE),
             _ => None,
         }
     }

@@ -7,6 +7,7 @@
               收錄 <ui.rs> 雙引號字串裡出現的字，加上可列印 ASCII
   ear.raw     聆聽動畫，ANIM_W x ANIM_H，ANIM_FRAMES 張，逐列打包 1-bit（同 make_oled_image.py --raw）
   talk.raw    說話動畫，格式同上
+  note.raw    唱歌動畫，格式同上
   preview.png 所有字與動畫放大 4 倍的預覽
 """
 import argparse, re, struct
@@ -121,7 +122,29 @@ def talk(frame):
     return finish(img)
 
 
-for name, fn in (("ear", ear), ("talk", talk)):
+def eighth(d, x, y, flag=True):
+    """八分音符：符頭左下、符桿往上、右側一條符尾"""
+    d.ellipse(s(x, y + 9, x + 7, y + 14), fill=255)
+    d.line(s(x + 6, y + 11, x + 6, y), fill=255, width=2 * SS)
+    if flag:
+        d.line(s(x + 6, y, x + 11, y + 5), fill=255, width=2 * SS)
+
+
+def note(frame):
+    img, d = canvas()
+    # 兩個音符輪流上下跳，中間一組連桿音符
+    bob = [0, -3, 0, 3][frame]
+    eighth(d, 3, 10 + bob)
+    d.ellipse(s(18, 17 - bob, 25, 22 - bob), fill=255)            # 連桿音符：兩個符頭
+    d.ellipse(s(30, 15 - bob, 37, 20 - bob), fill=255)
+    d.line(s(24, 19 - bob, 24, 6 - bob), fill=255, width=2 * SS)
+    d.line(s(36, 17 - bob, 36, 4 - bob), fill=255, width=2 * SS)
+    d.line(s(24, 6 - bob, 36, 4 - bob), fill=255, width=3 * SS)     # 符槓
+    eighth(d, 38, 14 + bob, flag=frame % 2 == 0)
+    return finish(img)
+
+
+for name, fn in (("ear", ear), ("talk", talk), ("note", note)):
     frames = [fn(i) for i in range(ANIM_FRAMES)]
     (out / f"{name}.raw").write_bytes(b"".join(pack(f) for f in frames))
     previews += frames

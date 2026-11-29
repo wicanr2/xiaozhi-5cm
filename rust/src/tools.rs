@@ -6,7 +6,7 @@ use anyhow::Result;
 use esp_idf_svc::sys;
 use log::{info, warn};
 
-use crate::{audio, config, realtime::log_heap, realtime::RtSender, web, Shared};
+use crate::{audio, config, music, realtime::log_heap, realtime::RtSender, web, Shared};
 
 pub fn definitions() -> serde_json::Value {
     serde_json::json!([
@@ -29,6 +29,13 @@ pub fn definitions() -> serde_json::Value {
             "description": "上網查詢即時或最新的資訊，例如新聞、天氣、選舉結果、比賽比分、股價匯率、營業時間、近期事件。呼叫前先跟主人說「我查一下」",
             "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "要查的問題，用完整的中文句子"}},
                            "required": ["query"]}
+        },
+        {
+            "type": "function",
+            "name": "sing",
+            "description": "用音樂盒播放兒歌旋律（只有曲調，沒有歌詞）。主人要你唱歌或想聽歌時呼叫，呼叫前先說一句「我來唱某某給你聽」。播完才會回傳結果，再簡短問主人喜不喜歡",
+            "parameters": {"type": "object", "properties": {"song": {"type": "string", "enum": music::names()}},
+                           "required": ["song"]}
         },
         {
             "type": "function",
