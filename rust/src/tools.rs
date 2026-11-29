@@ -1,6 +1,6 @@
 //! 給模型呼叫的本機工具。
 
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::{atomic::Ordering::Relaxed, mpsc::Receiver};
 
 use anyhow::Result;
 use esp_idf_svc::sys;
@@ -87,27 +87,40 @@ pub fn reply(sender: &RtSender, call_id: &str, output: &str) -> Result<()> {
     sender.send_text(r#"{"type":"response.create"}"#)
 }
 
-/// 網路查詢要 5 到 10 秒，放在獨立執行緒，查完直接回填
-pub fn spawn_web_search(sender: RtSender, call_id: String, arguments: String) -> Result<()> {
-    std::thread::Builder::new().name("search".into()).stack_size(10 * 1024).spawn(move || {
-        let query = serde_json::from_str::<serde_json::Value>(&arguments)
-            .ok()
-            .and_then(|a| a["query"].as_str().map(str::to_string))
-            .unwrap_or_default();
-        log_heap("查詢前");
-        let t0 = std::time::Instant::now();
-        let output = match web::web_search(config::OPENAI_API_KEY, config::SEARCH_MODEL, &query) {
-            Ok(text) => {
-                info!("查詢完成 {} ms：{text}", t0.elapsed().as_millis());
-                serde_json::json!({"result": text}).to_string()
-            }
-            Err(e) => {
-                warn!("查詢失敗：{e:?}");
-                serde_json::json!({"error": "查詢失敗，請跟主人說現在查不到"}).to_string()
-            }
-        };
-        log_heap("查詢後");
-        let _ = reply(&sender, &call_id, &output);
+/// 交給常駐查詢執行緒的工作
+pub struct SearchJob {
+    pub sender: RtSender,
+    pub call_id: String,
+    pub arguments: String,
+}
+
+/// 網路查詢要 5 到 10 秒，放在常駐執行緒，查完直接回填。
+/// 不每次查詢都建立執行緒：Rust std 在 ESP-IDF 上每條執行緒結束後約有 200 bytes 不會釋放。
+/// stack 實測最多用約 4.4 KB（含 TLS 握手），配 7 KB。
+pub fn spawn_searcher(jobs: Receiver<SearchJob>) -> Result<()> {
+    std::thread::Builder::new().name("search".into()).stack_size(7 * 1024).spawn(move || {
+        for SearchJob { sender, call_id, arguments } in jobs {
+            let query = serde_json::from_str::<serde_json::Value>(&arguments)
+                .ok()
+                .and_then(|a| a["query"].as_str().map(str::to_string))
+                .unwrap_or_default();
+            log_heap("查詢前");
+            let t0 = std::time::Instant::now();
+            let output = match web::web_search(config::OPENAI_API_KEY, config::SEARCH_MODEL, &query) {
+                Ok(text) => {
+                    info!("查詢完成 {} ms：{text}", t0.elapsed().as_millis());
+                    serde_json::json!({"result": text}).to_string()
+                }
+                Err(e) => {
+                    warn!("查詢失敗：{e:?}");
+                    serde_json::json!({"error": "查詢失敗，請跟主人說現在查不到"}).to_string()
+                }
+            };
+            log_heap("查詢後");
+            // SAFETY: 查詢目前 task 的 stack 剩餘最小值（bytes）
+            info!("[stack] 查詢執行緒剩餘最少 {} bytes", unsafe { sys::uxTaskGetStackHighWaterMark(core::ptr::null_mut()) });
+            let _ = reply(&sender, &call_id, &output);
+        }
     })?;
     Ok(())
 }

@@ -1,7 +1,7 @@
 //! 一次對話：連 OpenAI Realtime、收發事件、說話與聆聽切換，直到閒置、道別或斷線。
 
 use std::{
-    sync::{atomic::Ordering::Relaxed, mpsc::Receiver, Arc},
+    sync::{atomic::Ordering::Relaxed, Arc},
     time::{Duration, Instant},
 };
 
@@ -10,8 +10,8 @@ use log::{info, warn};
 
 use crate::{
     audio, config,
-    g711, music, now_ms,
-    realtime::{self, log_heap, AudioChunk, Event, Realtime},
+    music, now_ms, player,
+    realtime::{self, log_heap, Event, Realtime},
     tools,
     ui::{Screen, Ui},
     Shared,
@@ -54,7 +54,7 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
     info!("OpenAI 就緒 {} ms", t0.elapsed().as_millis());
     log_heap("對話開始");
 
-    spawn_player(rt.audio.take().expect("audio channel"), shared.clone())?;
+    let _ = shared.player.send(player::Job::Stream(rt.audio.take().expect("audio channel")));
     shared.mic_resume_ms.store(now_ms().wrapping_add(300), Relaxed);
     *shared.session.lock().unwrap() = Some(sender.clone());
     ui.show(Screen::Listening);
@@ -104,7 +104,7 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
                     }
                 } else if name == "web_search" {
                     ui.show(Screen::Searching);
-                    tools::spawn_web_search(sender.clone(), call_id, arguments)?;
+                    let _ = shared.search.send(tools::SearchJob { sender: sender.clone(), call_id, arguments });
                 } else {
                     goodbye |= name == "end_conversation";
                     tools::reply(&sender, &call_id, &tools::run_local(&name, &arguments, shared))?;
@@ -191,28 +191,6 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
     info!("對話結束：{reason:?}");
     log_heap("對話結束");
     Ok(reason)
-}
-
-fn spawn_player(audio_rx: Receiver<AudioChunk>, shared: Arc<Shared>) -> Result<()> {
-    std::thread::Builder::new().name("player".into()).stack_size(4096).spawn(move || {
-        let mut up = g711::Upsampler::new();
-        let mut pcm = Vec::with_capacity(480 * 3);
-        // 連線關閉時 WebSocket 回呼被釋放，channel 跟著關閉，迴圈結束
-        while let Ok(chunk) = audio_rx.recv() {
-            let res = match &chunk {
-                AudioChunk::Pcm24(samples) => audio::write(samples),
-                AudioChunk::Ulaw(ulaw) => {
-                    up.process(ulaw, &mut pcm);
-                    audio::write(&pcm)
-                }
-            };
-            if let Err(e) = res {
-                warn!("{e}");
-            }
-            shared.last_play_ms.store(now_ms(), Relaxed);
-        }
-    })?;
-    Ok(())
 }
 
 fn wait_for(rt: &Realtime, pred: impl Fn(&Event) -> bool, timeout: Duration) -> Result<()> {

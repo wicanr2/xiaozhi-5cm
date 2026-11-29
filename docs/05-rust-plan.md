@@ -130,7 +130,7 @@ rust/
 
 驗證：`tools/realtime/e2e_speaker.py` 用筆電喇叭播合成語音給裝置聽，從序列埠 log 等反應。6 輪（新聞、天氣、Wi-Fi 各 2 次）全部完成，查詢 4/4 成功，全程 heap 最低 47.7 KB（修正前最低 8 KB 後當機）。
 
-待查：每次對話結束後的 free heap 約少 1 KB（6 輪從 150,348 降到 145,680 bytes），可能有小洩漏，需要長時間測試確認。
+每次對話結束後 free heap 約少 1 KB 的問題，見下節「記憶體洩漏（2026-11-29）」。
 
 ## 中文畫面與動畫（2026-11-29）
 
@@ -167,3 +167,57 @@ rust/
 | 流程 | 模型先說「我來唱某某給你聽」再呼叫 `sing`。裝置等這句播完才開始播旋律，播放期間不上傳麥克風、畫面顯示「唱歌中」。播完才回填工具結果，模型接著問主人喜不喜歡 |
 
 驗證：用筆電喇叭播「請你唱小星星給我聽」，同時從錄音埠（TCP 9000）錄下裝置麥克風的聲音，逐音偵測頻譜峰值。42 個音的音高與順序都正確，間隔 0.6 秒，符合 100 bpm。這次對話的 heap 最低 42.7 KB，錄音埠串流也在執行。
+
+## 記憶體洩漏（2026-11-29）
+
+症狀：連續對話時，每輪結束的 free heap 約少 1 KB（8 輪從 143,444 降到 136,720 bytes）。閒置 3 分鐘後回升約 1.1 KB，之後不再變化。所以約一半是 TCP 連線的 TIME_WAIT（約 2 分鐘後釋放），另一半是真的洩漏，每輪約 500 bytes。
+
+### 找法
+
+`device.env` 設 `HEAP_WALK=1`，韌體每次對話結束 30 秒後用 `heap_caps_walk` 列出所有使用中的區塊（位址、大小、開頭 8 bytes）。`tools/scripts/heapwalk_diff.py` 比對多次走訪，找出「新出現、之後每次都還在」的區塊。每輪固定多出這些：
+
+| 區塊 | 每輪 | 判讀 |
+|---|---|---|
+| 84 bytes | 6 | FreeRTOS mutex（Queue_t） |
+| 12 bytes | 約 5 | ESP-IDF pthread mutex 的包裝，內容是指向 84 bytes 區塊的指標 |
+| 64 bytes | 4 | 開頭 `01 00 00 00 01 00 00 00`，Rust `Arc` 的 strong=1、weak=1 |
+| 12 到 20 bytes | 2 | 字串 `player`、`search`，執行緒名字 |
+
+### 原因
+
+Rust std 在 ESP-IDF 上，每建立再結束一條執行緒，會留下這條執行緒的 `Thread` 物件（名字、parker 的 mutex 與 condvar）。開機時實驗：
+
+| 實驗 | 5 條執行緒後少掉的 heap |
+|---|---|
+| 具名、join | 1,120 bytes |
+| 不具名、不 join | 880 bytes |
+| 不具名、呼叫 `thread::current()` 後 join | 880 bytes |
+
+每條約 176 bytes，具名的多一個名字字串。當時每次對話會建立三條執行緒：喚醒提示音、播放、網路查詢。
+
+另外，WebSocket 回呼在 esp_websocket_client 建立的 C task 裡執行。語音 channel 滿時 `SyncSender::send` 會阻塞，std 會替這條 task 建立 `Thread` 物件；連線關閉時 task 被刪除，這份物件也不會釋放。
+
+ESP-IDF 在 pthread 結束時會呼叫 pthread key 的 destructor（`pthread_exit` → `pthread_internal_local_storage_destructor_callback`），為什麼 std 的 `Thread` 物件仍沒有釋放，還沒追到 std 內部。
+
+### 修正
+
+| 修正 | 說明 |
+|---|---|
+| 播放改成常駐執行緒 | `rust/src/player.rs`，提示音與對話語音都經由工作佇列交給它 |
+| 網路查詢改成常駐執行緒 | `tools::spawn_searcher`，對話中送 `SearchJob` |
+| 語音送進 channel 改用 `try_send` | 滿了就 sleep 10 ms 再試，只用到 vTaskDelay，不會替 C task 建立 `Thread` 物件 |
+| 常駐執行緒的 stack 依實測縮小 | 用 `uxTaskGetStackHighWaterMark` 量測，留 2 KB 以上餘裕 |
+
+stack 實測：
+
+| 執行緒 | 原本 | 最多用到 | 改為 |
+|---|---|---|---|
+| 麥克風（含喚醒詞推論） | 12 KB | 約 2.4 KB | 6 KB |
+| 網路查詢（含 TLS 握手） | 10 KB | 約 4.4 KB | 7 KB |
+| 播放 | 4 KB | 約 1 KB | 3 KB |
+
+### 驗證
+
+6 輪對話（都有網路查詢）的對話結束 free heap 為 125,480、125,288、125,216、125,308、125,324、125,180 bytes，heap walk 比對沒有跨輪留下的新區塊。縮小 stack 後再跑 4 輪（含唱歌），對話結束 free heap 為 135,732、135,336、135,308、135,612 bytes，對話中最低 48.0 KB（修正前 41 到 47 KB）。
+
+網路查詢的結果另外會去掉 markdown 連結：模型偶爾仍會附上 `([來源](網址))`，念出來是一串網址。

@@ -30,15 +30,15 @@ ESP32-C3                                       ▼
 
 金鑰和 Wi-Fi 帳密在編譯時從 `device.env` 寫進韌體。裝置開機後只需要 Wi-Fi，USB 只在燒錄和看 log 時用到，平常可以改用充電頭或行動電源供電。
 
-韌體分成幾條執行緒：
+韌體分成幾條執行緒，都在開機時建立。Rust std 在 ESP-IDF 上每條執行緒結束後會留下約 200 bytes，所以對話中不建立新執行緒：
 
 | 執行緒 | 工作 |
 |---|---|
 | 控制（主執行緒） | 待機、觸發、對話流程與狀態切換 |
 | 麥克風 | 每 60 ms 讀一次。待機時做喚醒詞偵測，對話聆聽中上傳語音 |
-| 播放 | 每次對話一條，把下行語音寫進 I2S |
+| 播放 | 把喚醒提示音與下行語音寫進 I2S |
 | 畫面 | 切換畫面，聆聽與說話時每 220 ms 換一張動畫 |
-| 網路查詢 | 有查詢時才建立，結果回填給 Realtime |
+| 網路查詢 | 呼叫 Responses API，結果回填給 Realtime |
 
 C3 沒有 PSRAM，連上 Wi-Fi 後可用 heap 約 200 KB，TLS 連線與喚醒詞模型會搶這塊記憶體。所以對話開始前會先釋放喚醒詞模型的記憶體，對話結束後再配置回來。下行語音也是一邊收一邊解碼，不整則存下來。細節見 [docs/05-rust-plan.md](docs/05-rust-plan.md)。
 
@@ -49,7 +49,8 @@ C3 沒有 PSRAM，連上 Wi-Fi 後可用 heap 約 200 KB，TLS 連線與喚醒�
 | 喚醒到連上 OpenAI | 約 3.5 秒，期間播放喚醒提示音 | 序列埠 log「OpenAI 就緒」 |
 | 講完話到第一段語音 | 約 0.4 到 0.6 秒 | [docs/04](docs/04-native-openai.md) |
 | 網路查詢 | 6 到 10 秒 | 端對端測試 |
-| 對話中最低 free heap | 約 47 KB | 端對端測試 |
+| 對話中最低 free heap | 約 48 KB | 端對端測試 |
+| 連續對話的 heap | 每輪結束時相差 ±150 bytes 內，沒有累積 | 端對端測試，見 docs/05 |
 
 ## 使用步驟
 
@@ -149,6 +150,7 @@ docker run --rm -it --device /dev/ttyACM0 --group-add dialout --user $(id -u):$(
 | `tools/realtime/web_search_probe.py` | 量測網路查詢的耗時與回應大小 |
 | `tools/realtime/sing_probe.py` | 用文字請模型唱歌，存下語音並估計音高起伏 |
 | `tools/realtime/make_clip.py` | 用 OpenAI TTS 產生提示音 |
+| `tools/scripts/heapwalk_diff.py` | `HEAP_WALK=1` 時比對序列埠印出的 heap 區塊，找洩漏 |
 
 ## 目錄
 

@@ -8,8 +8,12 @@
 //! - 麥克風（常駐）：每 60 ms 讀 24 kHz。待機時轉 16 kHz 做喚醒詞偵測；對話聆聽中降到 8 kHz μ-law 上傳；
 //!   筆電連上錄音埠時另外串流 16 kHz PCM。
 //! - 按鍵（常駐）：BOOT 鍵去彈跳後送出觸發。
-//! - 播放（每次對話一條）：寫 I2S，不呼叫 WebSocket send，避免跟回呼持有的鎖互等。
+//! - 播放（常駐）：提示音與對話語音寫進 I2S，不呼叫 WebSocket send，避免跟回呼持有的鎖互等。
+//! - 網路查詢（常駐）：呼叫 Responses API，查完回填給 Realtime。
+//! - 畫面（常駐）：切換畫面與動畫。
 //! - 控制（主執行緒）：待機、觸發與對話流程。
+//!
+//! 所有執行緒開機時建立，對話中不再建立新執行緒：Rust std 在 ESP-IDF 上每條執行緒結束後約有 200 bytes 不會釋放。
 
 mod audio;
 mod config {
@@ -17,8 +21,10 @@ mod config {
 }
 mod display;
 mod g711;
+mod heapwalk;
 mod kws;
 mod music;
+mod player;
 mod realtime;
 mod record;
 mod resample;
@@ -66,6 +72,10 @@ pub struct Shared {
     pub ssid: String,
     /// 對話中的送出端；待機時是 None，麥克風就不上傳
     pub session: Mutex<Option<RtSender>>,
+    /// 常駐播放執行緒的工作佇列
+    pub player: Sender<player::Job>,
+    /// 常駐網路查詢執行緒的工作佇列
+    pub search: Sender<tools::SearchJob>,
     /// 待機中（喚醒詞可用）。對話連線前清掉，讓喚醒詞先釋放記憶體；連線完全關閉後才設回
     pub standby: AtomicBool,
 }
@@ -140,6 +150,8 @@ fn run() -> Result<()> {
     let _sntp = EspSntp::new_default()?;
     log_heap("Wi-Fi 連線後");
 
+    let (player_tx, player_rx) = channel();
+    let (search_tx, search_rx) = channel();
     let shared = Arc::new(Shared {
         speaking: AtomicBool::new(false),
         last_play_ms: AtomicU32::new(0),
@@ -148,7 +160,12 @@ fn run() -> Result<()> {
         ssid,
         session: Mutex::new(None),
         standby: AtomicBool::new(true),
+        player: player_tx,
+        search: search_tx,
     });
+    // 播放與查詢都用常駐執行緒，對話中不再建立新執行緒（見 player.rs 的說明）
+    player::spawn(player_rx, shared.clone())?;
+    tools::spawn_searcher(search_rx)?;
     let (trigger_tx, trigger_rx) = channel::<Trigger>();
     let recorder = record::Recorder::spawn()?;
     spawn_mic(shared.clone(), trigger_tx.clone(), recorder)?;
@@ -156,6 +173,11 @@ fn run() -> Result<()> {
 
     let idle_call_ms = config::IDLE_CALL_MINUTES * 60_000;
     let mut last_conversation = now_ms();
+    // 待機時定期記錄 heap，觀察多次對話後是否有洩漏
+    const HEAP_LOG_MS: u32 = 5 * 60_000;
+    let mut last_heap_log = now_ms();
+    let mut walk_at = config::HEAP_WALK.then(|| now_ms().wrapping_add(30_000));
+    let mut rounds = 0u32;
     loop {
         ui.show(Screen::Standby);
         // 對話期間累積的按鍵不算
@@ -165,6 +187,14 @@ fn run() -> Result<()> {
             match trigger_rx.recv_timeout(Duration::from_secs(1)) {
                 Ok(Trigger::Button) | Ok(Trigger::WakeWord) => break CLIP_WAKE,
                 Err(_) => {
+                    if walk_at.is_some_and(reached) {
+                        walk_at = None;
+                        heapwalk::dump(&format!("第 {rounds} 次對話後"));
+                    }
+                    if now_ms().wrapping_sub(last_heap_log) > HEAP_LOG_MS {
+                        last_heap_log = now_ms();
+                        log_heap("待機");
+                    }
                     if idle_call_ms > 0
                         && now_ms().wrapping_sub(last_conversation) > idle_call_ms
                         && in_active_hours()
@@ -177,21 +207,24 @@ fn run() -> Result<()> {
         };
 
         // 提示音與連線同時進行：提示音約 1.5 到 3 秒，連線約 3 到 4 秒
-        let player = std::thread::Builder::new().stack_size(3072).spawn(move || audio::play_clip(clip))?;
+        let _ = shared.player.send(player::Job::Clip(clip));
         let result = session::run(&shared, &ui);
-        let _ = player.join();
         if let Err(e) = result {
             warn!("對話失敗：{e:?}");
             ui.show(Screen::Error);
             std::thread::sleep(Duration::from_secs(2));
         }
         last_conversation = now_ms();
+        rounds += 1;
+        if config::HEAP_WALK {
+            walk_at = Some(now_ms().wrapping_add(30_000));
+        }
     }
 }
 
 fn spawn_mic(shared: Arc<Shared>, trigger: Sender<Trigger>, recorder: record::Recorder) -> Result<()> {
-    // 喚醒詞模型在這條執行緒初始化與執行（TFLite Micro 推論需要較大的 stack）
-    std::thread::Builder::new().name("mic".into()).stack_size(12 * 1024).spawn(move || {
+    // 喚醒詞模型在這條執行緒初始化與執行。實測 stack 最多用約 2.4 KB（含推論），配 6 KB
+    std::thread::Builder::new().name("mic".into()).stack_size(6 * 1024).spawn(move || {
         let mut kws = match kws::Kws::new(config::KWS_THRESHOLD) {
             Ok(k) => k,
             Err(e) => {
@@ -228,6 +261,8 @@ fn spawn_mic(shared: Arc<Shared>, trigger: Sender<Trigger>, recorder: record::Re
                 }
                 kws_active = true;
                 log_heap("回到待機");
+                // SAFETY: 查詢目前 task 的 stack 剩餘最小值（bytes）
+                info!("[stack] 麥克風執行緒剩餘最少 {} bytes", unsafe { sys::uxTaskGetStackHighWaterMark(core::ptr::null_mut()) });
             }
             // 待機：喚醒詞偵測；錄音連線時串流 16 kHz
             if kws_active || recorder.active() {

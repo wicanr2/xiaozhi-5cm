@@ -72,6 +72,9 @@ fn main() {
     // 喚醒詞門檻（0 到 255），訓練後依評估調整
     let kws_threshold: u8 = get("KWS_THRESHOLD").parse().unwrap_or(204);
     out += &format!("pub const KWS_THRESHOLD: u8 = {kws_threshold};\n");
+    // 診斷：每次對話結束後列出 heap 區塊（tools/scripts/heapwalk_diff.py 比對）
+    let heap_walk = get("HEAP_WALK") == "1";
+    out += &format!("pub const HEAP_WALK: bool = {heap_walk};\n");
     out += "pub const WIFI: &[(&str, &str)] = &[\n";
     for (s, p) in &wifi {
         out += &format!("    ({s:?}, {p:?}),\n");

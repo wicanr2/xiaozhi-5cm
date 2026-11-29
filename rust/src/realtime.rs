@@ -9,7 +9,7 @@
 use std::{
     borrow::Cow,
     sync::{
-        mpsc::{channel, sync_channel, Receiver, Sender, SyncSender},
+        mpsc::{channel, sync_channel, Receiver, Sender, SyncSender, TrySendError},
         Arc, Mutex,
     },
     time::Duration,
@@ -174,7 +174,7 @@ impl AudioStream {
         match B64.decode_slice(&self.b64, &mut bytes) {
             // 語音緩衝滿時 send 會等待，形成流量控制
             Ok(n) => {
-                let _ = audio_tx.send(to_chunk(&bytes[..n]));
+                send_audio(audio_tx, to_chunk(&bytes[..n]));
             }
             Err(e) => error!("語音 base64 解碼失敗：{e}"),
         }
@@ -273,6 +273,24 @@ impl Realtime {
     }
 }
 
+/// 在 WebSocket task 裡送出語音；channel 滿了就等播放執行緒消化（流量控制）。
+///
+/// 不用會阻塞的 `send`：阻塞時 std 會替這條 C 建立的 task 建立 `Thread` 物件，
+/// task 在連線關閉時刪除，這份物件（約 270 bytes）不會釋放，每次對話累積一次。
+/// `try_send` 加 sleep 只用到 FreeRTOS 的 vTaskDelay。
+fn send_audio(audio_tx: &SyncSender<AudioChunk>, mut chunk: AudioChunk) {
+    loop {
+        match audio_tx.try_send(chunk) {
+            Ok(()) => return,
+            Err(TrySendError::Full(c)) => {
+                chunk = c;
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(TrySendError::Disconnected(_)) => return,
+        }
+    }
+}
+
 fn handle_ws_event(
     ev: &Result<esp_idf_svc::ws::client::WebSocketEvent<'_>, esp_idf_svc::io::EspIOError>,
     st: &mut RxState,
@@ -338,7 +356,7 @@ fn handle_ws_event(
                     for part in raw.delta.as_bytes().chunks(B64_BLOCK) {
                         let mut bytes = [0u8; B64_BLOCK / 4 * 3];
                         if let Ok(n) = B64.decode_slice(part, &mut bytes) {
-                            let _ = audio_tx.send(to_chunk(&bytes[..n]));
+                            send_audio(audio_tx, to_chunk(&bytes[..n]));
                         }
                     }
                 }

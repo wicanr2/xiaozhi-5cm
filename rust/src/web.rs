@@ -39,7 +39,7 @@ pub fn web_search(api_key: &str, model: &str, query: &str) -> Result<String> {
         "reasoning": {"effort": "low"},
         "max_tool_calls": 2,
         "stream": true,
-        "instructions": "你是語音助理的查詢工具。用繁體中文、台灣用語，三句以內摘要重點，附上資料的日期。不要網址、不要條列、不要 Markdown，適合直接念出來。",
+        "instructions": "你是語音助理的查詢工具。用繁體中文、台灣用語，只講最重要的一兩件事，兩句以內、總共不超過 80 個字，附上資料的日期。不要網址、不要條列、不要 Markdown，適合直接念出來。",
         "input": query,
     })
     .to_string();
@@ -105,5 +105,29 @@ pub fn web_search(api_key: &str, model: &str, query: &str) -> Result<String> {
     if text.is_empty() {
         bail!("回應沒有 output_text{}", failed.map(|f| format!("：{f}")).unwrap_or_default());
     }
-    Ok(text)
+    Ok(strip_links(&text))
+}
+
+/// 去掉 markdown 連結：`([來源](網址))` 整段刪除，`[文字](網址)` 只留文字。
+/// 模型有時仍會附上引用來源，念出來是一串網址。
+fn strip_links(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('[') {
+        let Some(j) = rest[i..].find("](").map(|j| i + j) else { break };
+        let Some(k) = rest[j..].find(')').map(|k| j + k) else { break };
+        let text = &rest[i + 1..j];
+        let before = &rest[..i];
+        if before.ends_with('(') && rest[k + 1..].starts_with(')') {
+            // ([來源](網址))：連同外層括號與前面的空白一起刪
+            out.push_str(before[..before.len() - 1].trim_end());
+            rest = &rest[k + 2..];
+        } else {
+            out.push_str(before);
+            out.push_str(text);
+            rest = &rest[k + 1..];
+        }
+    }
+    out.push_str(rest);
+    out.trim().to_string()
 }
