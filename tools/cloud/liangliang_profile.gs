@@ -63,31 +63,45 @@ function writeEntries_(target, entries) {
 }
 
 function getAll_() {
-  var soul = soulText_().trim().slice(0, LIMITS.soul);
+  var info = soulInfo_();
   return {
     ok: true,
-    soul: soul,
+    soul: info.text.trim().slice(0, LIMITS.soul),
+    soul_source: info.source,
     memory: store_("memory", readEntries_("memory")),
     user: store_("user", readEntries_("user")),
   };
 }
 
-/** 個性：試算表所在資料夾的 soul.md；沒有就用 soul 分頁 A1 */
-function soulText_() {
+/**
+ * 個性：試算表所在資料夾的 soul.md；沒有就用 soul 分頁 A1。
+ * source 標明來源（"soul.md"、"A1"，或 "A1（soul.md 讀取失敗：錯誤訊息）"），方便確認部署與授權。
+ */
+function soulInfo_() {
+  var why = "找不到 soul.md";
   try {
     var parents = DriveApp.getFileById(SpreadsheetApp.getActiveSpreadsheet().getId()).getParents();
     while (parents.hasNext()) {
       var files = parents.next().getFilesByName("soul.md");
       if (files.hasNext()) {
         var f = files.next();
-        if (f.getMimeType() === MimeType.GOOGLE_DOCS) return DocumentApp.openById(f.getId()).getBody().getText();
-        return f.getBlob().getDataAsString("UTF-8");
+        var text = f.getMimeType() === MimeType.GOOGLE_DOCS
+          ? DocumentApp.openById(f.getId()).getBody().getText()
+          : f.getBlob().getDataAsString("UTF-8");
+        return { text: text, source: "soul.md" };
       }
     }
   } catch (err) {
-    // 沒有 Drive 權限或讀取失敗就退回 A1
+    why = "soul.md 讀取失敗：" + err;   // 多半是沒授權 Drive 或文件：在編輯器執行一次 testSoul
   }
-  return String(sheet_("soul").getRange("A1").getValue() || "");
+  return { text: String(sheet_("soul").getRange("A1").getValue() || ""), source: "A1（" + why + "）" };
+}
+
+/** 在 Apps Script 編輯器手動執行一次：會跳出 Drive 與文件的授權畫面，並在記錄裡印出讀到的個性 */
+function testSoul() {
+  var info = soulInfo_();
+  Logger.log("來源：" + info.source);
+  Logger.log(info.text);
 }
 
 function store_(target, entries) {

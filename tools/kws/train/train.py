@@ -126,11 +126,6 @@ def generate(pool, jobs, desc):
     t = time.time()
     feats = pool.map(_job, [j[:4] for j in jobs], chunksize=32)
     print(f"  {desc}: {len(jobs)} 筆，{time.time() - t:.0f} 秒", flush=True)
-    def option(res, T):
-        d = res[round((T - 0.5) / 255.0, 6)]
-        return {k: {kk: (round(vv, 4) if isinstance(vv, float) else vv) for kk, vv in v.items()
-                    if kk in ("recall", "fa_per_hour", "events", "hours")} for k, v in d.items()}
-    options = {str(T): option(ts_q, T) for T in sorted({u8_of(final_thr), 204, 240})}
 
     meta = {"kind": np.array([j[0] for j in jobs]), "text": np.array([j[4] for j in jobs]),
             "real": np.array([j[5] for j in jobs]), "y": np.array([LABEL[j[0]] for j in jobs], np.float32)}
@@ -578,6 +573,12 @@ def main():
     report["int8_threshold_from_val"] = thr_q
     final_thr = thr_q
     report["int8"] = summarize(r_q, sva_q, ste_q, vs_q, ts_q, final_thr)
+    # 幾個常用門檻在 test 串流上的結果，給 device.env 的 KWS_THRESHOLD 參考
+    def option(res, T):
+        d = res[round((T - 0.5) / 255.0, 6)]
+        return {k: {kk: (round(vv, 4) if isinstance(vv, float) else vv) for kk, vv in v.items()
+                    if kk in ("recall", "fa_per_hour", "events", "hours")} for k, v in d.items()}
+    options = {str(T): option(ts_q, T) for T in sorted({u8_of(final_thr), 204, 240})}
     q_thr = int(np.ceil(final_thr / sc.osc + sc.ozp - 1e-9))
 
     meta = {
