@@ -8,7 +8,8 @@ ESP32-C3 的記憶體放不下長期記憶，所以亮亮的個性與記憶放�
 |---|---|
 | 存放 | Google 試算表：分頁 `soul`（A1 是個性設定）、`user`（家人檔案，一列一筆）、`memory`（亮亮的筆記，一列一筆）、`log`（每次寫入的紀錄） |
 | 中介 | Google Apps Script 網頁服務（`tools/cloud/liangliang_profile.gs`）。裝置只拿網址與密碼，不在 ESP32 上處理 OAuth |
-| 讀取 | 連上 OpenAI Realtime 之後，網路執行緒才去讀，讀到後補送一次只帶 `instructions` 的 `session.update`。不拖慢喚醒，也避免兩條 TLS 同時握手 |
+| 讀取 | 待機時由網路執行緒讀，Apps Script 回傳的原始 JSON 存進 flash 的 `assets` 分區（內容有變才寫）。對話開始時從 flash 取出，放進第一次的 `session.update`，對話中不連 Google |
+| 更新時機 | 開機後、對話中寫過記憶的那次對話結束後、待機每 60 分鐘。手機改了試算表想馬上生效，執行 `tools/ctl.sh profile refresh` |
 | 寫入 | 模型呼叫 `memory` 工具，參數轉給 Apps Script，結果原樣回給模型 |
 | 上限 | 個性 600 字、家人檔案 600 字、筆記 900 字，由 Apps Script 檢查。中文一字 3 bytes，加上韌體內建指示，`session.update` 約 9 KB |
 
@@ -58,7 +59,30 @@ Google Drive 的 API key 只能讀公開檔案，寫入私人檔案要用 OAuth�
 | 記憶規則（add、patch、remove、上限） | `docker run --rm --network none -v "$PWD/tools/cloud":/w:ro mcr.microsoft.com/playwright:v1.56.1-noble node /w/test_profile.js` |
 | 部署前測裝置端 | 筆電執行 `tools/cloud/mock_server.js`（同樣的 302 轉址流程，記憶規則直接載入 `.gs`），`PROFILE_URL` 暫時指向 `http://<筆電 IP>:18080/exec` |
 
-2026-11-29 用模擬伺服器實測：
+## 實測（2026-11-29）
+
+讀取一次的耗時：
+
+| 從哪裡讀 | 耗時 |
+|---|---|
+| 筆電 | 2.0 到 4.4 秒（第一次較慢，Apps Script 冷啟動） |
+| ESP32-C3 | 8.6 到 10.1 秒，要連 script.google.com 與轉址後的 googleusercontent.com 兩條 TLS |
+| ESP32-C3 寫入一次 | 6.6 到 6.8 秒 |
+
+不在對話中讀的原因：ESP32 讀一次約 9 秒，對話開始後才讀的話，主人的第一句話會比記憶先到（實測模型回答「不知道」）；讀取和對話同時進行時，heap 最低掉到 22 KB。待機時讀、存在 flash，對話開始就帶著記憶，heap 最低 46 KB。
+
+部署到 Google 後的實測：
+
+| 步驟 | 結果 |
+|---|---|
+| 開機後讀取 | 10.1 秒，存進 flash |
+| 「我最喜歡紫色」 | 模型呼叫 `memory`，`user` 新增一筆，寫入 6.8 秒 |
+| 對話結束 | 自動重讀，9.2 秒後快取更新 |
+| 下一次對話問「你知道我最喜歡什麼顏色嗎」 | 「我記得是紫色！」 |
+
+有一次模型已經在指示裡看到「喜歡的顏色：紫色」，又新增一筆意思相同的。「記憶的用法」因此補上「寫之前先看上面有沒有記過，已經有的不要再 add，內容變了就用 patch」。
+
+部署前用模擬伺服器實測：
 
 | 步驟 | 結果 |
 |---|---|
@@ -66,4 +90,3 @@ Google Drive 的 API key 只能讀公開檔案，寫入私人檔案要用 OAuth�
 | 「請你記住我最喜歡紫色」 | 模型呼叫 `memory`，`user` 新增「主人喜歡紫色。」，用量 1% — 7/600 |
 | 下一次對話問「你知道我最喜歡什麼顏色嗎」 | 「知道呀，你最喜歡紫色。」 |
 
-部署到 Google 後，讀取多了 Apps Script 的啟動時間與一次 302 轉址（兩條 TLS 連線），實際耗時要部署後再量。

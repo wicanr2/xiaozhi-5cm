@@ -9,6 +9,7 @@
   wifi apply             重新開機，用新清單連線
   reboot                 重新開機
   greet                  立刻做一次待機招呼（測試台詞），對話中不做
+  profile refresh        立刻重新讀雲端個性與記憶（手機改了試算表之後）
   screen show <名稱>     切換畫面：standby、listening、speaking、searching、singing、connecting、wifi、hello、error
 
 token 與預設主機名稱讀 device.env 的 CONTROL_TOKEN、MDNS_HOSTNAME。
@@ -108,6 +109,8 @@ def main():
         req = {"cmd": "reboot"}
     elif words == ["greet"]:
         req = {"cmd": "greet"}
+    elif words == ["profile", "refresh"]:
+        req = {"cmd": "profile.refresh"}
     elif words[:2] == ["screen", "show"] and len(words) == 3:
         req = {"cmd": "screen.show", "name": words[2]}
     elif words[:1] == ["wifi"] and len(words) >= 2:

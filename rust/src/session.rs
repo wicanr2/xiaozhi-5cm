@@ -38,6 +38,14 @@ pub fn run(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
     // 請麥克風執行緒先釋放喚醒詞的記憶體（它每 60 ms 檢查一次）
     shared.standby.store(false, Relaxed);
     std::thread::sleep(Duration::from_millis(150));
+    // 網路執行緒若正在待機更新（例如讀雲端記憶），等它做完再連，避免兩條 TLS 同時握手
+    let t0 = Instant::now();
+    while tools::NET_BUSY.load(Relaxed) && t0.elapsed() < Duration::from_secs(15) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if t0.elapsed() > Duration::from_millis(200) {
+        info!("等網路執行緒 {} ms", t0.elapsed().as_millis());
+    }
     let result = converse(shared, ui);
     // 連線已全部釋放，喚醒詞可以重新配置
     shared.standby.store(true, Relaxed);
@@ -49,7 +57,10 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
     let mut rt = Realtime::connect(config::OPENAI_API_KEY, config::OPENAI_MODEL)?;
     wait_for(&rt, |e| matches!(e, Event::Connected), Duration::from_secs(15))?;
     let sender = rt.sender.clone();
-    sender.send_json(&realtime::session_update(config::INSTRUCTIONS, config::OPENAI_VOICE, tools::definitions()))?;
+    // 韌體指示加上 flash 快取裡的雲端個性與記憶（待機時更新，這裡不連網）
+    let instructions = if crate::profile::enabled() { crate::profile::instructions() } else { config::INSTRUCTIONS.to_string() };
+    sender.send_json(&realtime::session_update(&instructions, config::OPENAI_VOICE, tools::definitions()))?;
+    drop(instructions);
     wait_for(&rt, |e| matches!(e, Event::SessionUpdated), Duration::from_secs(10))?;
     info!("OpenAI 就緒 {} ms", t0.elapsed().as_millis());
     log_heap("對話開始");
@@ -57,10 +68,6 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
     let _ = shared.player.send(player::Job::Stream(rt.audio.take().expect("audio channel")));
     shared.mic_resume_ms.store(now_ms().wrapping_add(300), Relaxed);
     *shared.session.lock().unwrap() = Some(sender.clone());
-    // 雲端個性與記憶：連上之後才抓，抓到再補送 session.update
-    if crate::profile::enabled() {
-        let _ = shared.net.send(tools::NetJob::Profile { sender: sender.clone() });
-    }
     ui.show(Screen::Listening);
 
     let mut sentence = String::new();

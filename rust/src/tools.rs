@@ -117,6 +117,9 @@ pub fn reply(sender: &RtSender, call_id: &str, output: &str) -> Result<()> {
     sender.send_text(r#"{"type":"response.create"}"#)
 }
 
+/// 網路執行緒正在做事（有 TLS 連線）。對話連線前先等它做完，避免兩條 TLS 同時握手
+pub static NET_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// 交給常駐網路執行緒的工作
 pub enum NetJob {
     /// 網路查詢，查完回填工具結果
@@ -125,8 +128,8 @@ pub enum NetJob {
     Sing { sender: RtSender, call_id: String, arguments: String, audio: SyncSender<AudioChunk> },
     /// 待機招呼：gpt-audio 念一句台詞；done 回報有沒有收到語音
     Say { line: String, audio: SyncSender<AudioChunk>, done: Sender<bool> },
-    /// 對話開始後抓雲端個性與記憶，補送 session.update
-    Profile { sender: RtSender },
+    /// 待機時從雲端讀個性與記憶，存進 flash 快取
+    RefreshProfile,
     /// memory 工具：轉給雲端，結果回填
     Memory { sender: RtSender, call_id: String, arguments: String },
 }
@@ -136,6 +139,7 @@ pub enum NetJob {
 pub fn spawn_net_worker(jobs: Receiver<NetJob>) -> Result<()> {
     std::thread::Builder::new().name("net".into()).stack_size(7 * 1024).spawn(move || {
         for job in jobs {
+            NET_BUSY.store(true, Relaxed);
             match job {
                 NetJob::Search { sender, call_id, arguments } => {
                     let query = arg_str(&arguments, "query");
@@ -187,17 +191,12 @@ pub fn spawn_net_worker(jobs: Receiver<NetJob>) -> Result<()> {
                     drop(audio);
                     let _ = done.send(ok);
                 }
-                NetJob::Profile { sender } => {
-                    log_heap("雲端記憶前");
-                    match profile::session_update() {
-                        Ok(update) => {
-                            if let Err(e) = sender.send_text(&update) {
-                                warn!("補送個性與記憶失敗：{e}");
-                            }
-                        }
-                        Err(e) => warn!("雲端記憶讀取失敗：{e:?}"),
+                NetJob::RefreshProfile => {
+                    let t0 = std::time::Instant::now();
+                    if let Err(e) = profile::refresh() {
+                        warn!("雲端記憶讀取失敗：{e:?}");
                     }
-                    log_heap("雲端記憶後");
+                    log_heap(&format!("雲端記憶讀取 {} ms 後", t0.elapsed().as_millis()));
                 }
                 NetJob::Memory { sender, call_id, arguments } => {
                     let out = profile::memory_op(&arguments);
@@ -205,6 +204,7 @@ pub fn spawn_net_worker(jobs: Receiver<NetJob>) -> Result<()> {
                     let _ = reply(&sender, &call_id, &out);
                 }
             }
+            NET_BUSY.store(false, Relaxed);
             // SAFETY: 查詢目前 task 的 stack 剩餘最小值（bytes）
             info!("[stack] 網路執行緒剩餘最少 {} bytes", unsafe { sys::uxTaskGetStackHighWaterMark(core::ptr::null_mut()) });
         }

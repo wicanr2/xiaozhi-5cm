@@ -228,6 +228,14 @@ impl Ctl {
                 self.ui.show(screen);
                 json!({"ok": true})
             }
+            // 家人在手機上改了試算表後，立刻重新讀雲端個性與記憶
+            "profile.refresh" => {
+                if !crate::profile::enabled() {
+                    bail!("沒有設定 PROFILE_URL");
+                }
+                let _ = self.shared.net.send(tools::NetJob::RefreshProfile);
+                json!({"ok": true, "message": "已排入，約 10 秒後生效"})
+            }
             // 立刻做一次待機招呼（測試台詞）；對話中不做
             "greet" => {
                 if !self.shared.standby.load(Relaxed) {

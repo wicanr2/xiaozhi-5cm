@@ -17,3 +17,5 @@ server/data/*
 assets/private/
 device.env
 build-*.log
+# 編輯器暫存檔
+*.swp

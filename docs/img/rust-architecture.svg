@@ -203,9 +203,9 @@
 <text x="1430" y="332" font-size="13.5" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">NetJob：查詢、清唱、記憶</text>
 <text x="1692" y="126" font-size="13.5" fill="#111111" text-anchor="end" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">HTTPS 請求</text>
 <text x="1808" y="126" font-size="13.5" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">SSE 文字或語音</text>
-<text x="1400" y="267" font-size="13.5" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">查詢結果、清唱語音、個性與記憶</text>
+<text x="1400" y="267" font-size="13.5" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">查詢結果、清唱語音、記憶寫入結果</text>
 <text x="1480" y="152" font-size="13.5" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">讀取、寫入記憶</text>
-<text x="1540" y="126" font-size="13.5" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">個性與記憶</text>
+<text x="1540" y="126" font-size="13.5" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">個性與記憶（存 flash）</text>
 <text x="1565" y="437" font-size="13.5" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">music_box</text>
 <text x="1930" y="880" font-size="13.5" fill="#111111" text-anchor="end" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">合成 PCM</text>
 <text x="1398" y="940" font-size="13.5" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">24 kHz PCM</text>

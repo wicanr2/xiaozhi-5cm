@@ -179,6 +179,10 @@ fn run() -> Result<()> {
     // 播放與查詢都用常駐執行緒，對話中不再建立新執行緒（見 player.rs 的說明）
     player::spawn(player_rx, shared.clone())?;
     tools::spawn_net_worker(net_rx)?;
+    // 雲端個性與記憶：開機後先讀一次存進 flash
+    if profile::enabled() {
+        let _ = shared.net.send(tools::NetJob::RefreshProfile);
+    }
     let (trigger_tx, trigger_rx) = channel::<Trigger>();
     if config::CONTROL_TOKEN.is_empty() {
         warn!("device.env 沒有 CONTROL_TOKEN，Wi-Fi 指令介面不啟動");
@@ -203,6 +207,8 @@ fn run() -> Result<()> {
     // 待機時定期記錄 heap，觀察多次對話後是否有洩漏
     const HEAP_LOG_MS: u32 = 5 * 60_000;
     let mut last_heap_log = now_ms();
+    const PROFILE_REFRESH_MS: u32 = 60 * 60_000;
+    let mut last_profile = now_ms();
     let mut walk_at = config::HEAP_WALK.then(|| now_ms().wrapping_add(30_000));
     let mut rounds = 0u32;
     // 招呼台詞輪流用；開機時從隨機一句開始，重開機不會老是同一句
@@ -225,6 +231,11 @@ fn run() -> Result<()> {
                     if now_ms().wrapping_sub(last_heap_log) > HEAP_LOG_MS {
                         last_heap_log = now_ms();
                         log_heap("待機");
+                    }
+                    // 家人可能在手機上改了試算表：待機每 60 分鐘重新讀一次
+                    if profile::enabled() && now_ms().wrapping_sub(last_profile) > PROFILE_REFRESH_MS {
+                        last_profile = now_ms();
+                        let _ = shared.net.send(tools::NetJob::RefreshProfile);
                     }
                     if idle_call_ms > 0
                         && now_ms().wrapping_sub(last_conversation) > idle_call_ms
@@ -252,6 +263,11 @@ fn run() -> Result<()> {
         }
         last_conversation = now_ms();
         rounds += 1;
+        // 這次對話寫過記憶：重新讀一次，下次對話就看得到
+        if profile::DIRTY.swap(false, Relaxed) {
+            let _ = shared.net.send(tools::NetJob::RefreshProfile);
+            last_profile = now_ms();
+        }
         if config::HEAP_WALK {
             walk_at = Some(now_ms().wrapping_add(30_000));
         }
