@@ -76,6 +76,11 @@ fn main() {
     out += &format!("pub const INSTRUCTIONS: &str = {instructions:?};\n");
     out += &format!("pub const OUTPUT_PCM24: bool = {output_pcm};\n");
     out += &format!("pub const SEARCH_MODEL: &str = {search_model:?};\n");
+    // 動畫：編排模型與待機隨機動畫的間隔（分鐘，0 = 關閉）
+    let anim_model = Some(get("ANIM_MODEL")).filter(|s| !s.is_empty()).unwrap_or("gpt-5.5".into());
+    let anim_idle: u32 = get("ANIM_IDLE_MINUTES").parse().unwrap_or(30);
+    out += &format!("pub const ANIM_MODEL: &str = {anim_model:?};\n");
+    out += &format!("pub const ANIM_IDLE_MINUTES: u32 = {anim_idle};\n");
     out += &format!("pub const IDLE_CALL_MINUTES: u32 = {idle_call};\n");
     out += &format!("pub const ACTIVE_HOURS: (u32, u32) = ({h0}, {h1});\n");
     // 開機音量 0 到 120（100 以上是數位加強，見 audio.rs）

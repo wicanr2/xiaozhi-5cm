@@ -14,7 +14,9 @@
 | 唱歌 | 清唱：說「唱某某歌」，裝置呼叫 `gpt-audio-1.5` 串流清唱，約 1 秒後開始。音樂盒：五首公版兒歌（小星星、兩隻老虎、生日快樂、小蜜蜂、瑪莉有隻小綿羊），旋律在裝置上即時合成，只有曲調 |
 | 裝置工具 | 查詢 Wi-Fi 與音量、調整音量（0 到 120，100 以上是數位加強）、主人道別時結束對話 |
 | 螢幕 | 128×64 單色 OLED。左邊全家福，右邊中文狀態；聆聽時有耳朵動畫，說話時有嘴巴動畫 |
-| 提示音與招呼 | 開機歡迎音、喚醒回應。待機太久會主動招呼，台詞依 `firmware/idle_lines.txt` 輪流，由 `gpt-audio-1.5` 念出；連不上網路時播內建的「有人在嗎～我是亮亮」 |
+| 畫動畫 | 說「畫一隻跳舞的貓」，模型呼叫 `draw_animation`，裝置請 `gpt-5.5` 用線、矩形、圓、橢圓、三角形、點、英數字編排 3 到 6 格動畫，在全螢幕播放約 5 到 15 秒。從要求到開始播約 15 秒。待機時每 30 分鐘也會隨機畫一段 |
+| 打斷說話 | 亮亮說話時主人開口，它會在下一個句間空檔停下來改聽主人說（見下方「實測紀錄」） |
+| 提示音與招呼 | 開機歡迎音、喚醒回應。待機 20 分鐘沒人說話會主動招呼（台灣時間 8 點到 21 點），台詞依 `firmware/idle_lines.txt` 的 10 句輪流，由 `gpt-audio-1.5` 念出；連不上網路時播內建的「有人在嗎～我是亮亮」。間隔與時段可用 `tools/ctl.sh schedule` 改 |
 | Wi-Fi | `device.env` 最多三組，另可從筆電用指令介面新增三組，開機時連訊號最強的一組 |
 | 個性 | 基本個性在 `firmware/soul.md`（天真活潑、好奇、愛問為什麼），編進韌體；開雲端記憶時，試算表 `soul` 分頁 A1 的個性接在後面並優先 |
 | 雲端記憶 | 家人檔案與亮亮的筆記存在家人自己的 Google 試算表，經 Apps Script 讀寫。待機時讀進 flash，對話開始時帶入；主人說出喜好、生日等，模型自己記下，滿了會自己整理舊的。可用 `tools/ctl.sh profile on/off` 開關（見 [docs/07](docs/07-cloud-memory.md)） |
@@ -84,7 +86,8 @@ chmod 600 device.env
 | `OPENAI_OUTPUT_AUDIO` | 下行語音：`pcm24`（預設，音質好）或 `pcmu`（電話音質，資料量小） |
 | `OPENAI_SEARCH_MODEL` | 網路查詢用的模型，預設 `gpt-5.5` |
 | `WIFI_1_*` 到 `WIFI_3_*` | 最多三組 Wi-Fi。SSID 前後有空白要照實填，整個值用雙引號包起來 |
-| `IDLE_CALL_MINUTES`、`ACTIVE_HOURS` | 待機多久主動招呼（0 = 關閉），以及允許招呼的時段（台灣時間） |
+| `IDLE_CALL_MINUTES`、`ACTIVE_HOURS` | 待機多久主動招呼（0 = 關閉），以及允許招呼與待機動畫的時段（台灣時間）。開機預設值，用 `tools/ctl.sh schedule` 改過就以裝置上存的為準 |
+| `ANIM_IDLE_MINUTES`、`ANIM_MODEL` | 待機隨機動畫的間隔（預設 30 分鐘，0 = 關閉）與編排動畫的模型（預設 `gpt-5.5`） |
 | `SPEAKER_VOLUME` | 開機音量 0 到 120，預設 110。0 到 100 由 codec 調整，100 以上數位放大（每 10 加 3 dB）並軟限幅，越大越容易失真 |
 | `KWS_THRESHOLD` | 喚醒詞門檻 0 到 255，預設 240（第二版模型）。越低越容易叫醒，也越容易誤觸發 |
 | `OPENAI_TRANSCRIBE_MODEL` | Realtime 裡的語音轉文字，預設 `gpt-transcribe`（`gpt-4o-mini-transcribe` 2027-02-26 停用） |
@@ -141,6 +144,8 @@ tools/ctl.sh wifi list
 tools/ctl.sh wifi apply              # 重新開機，挑訊號最強的一組連線
 tools/ctl.sh volume 115              # 喇叭音量 0 到 120，重開機回到 SPEAKER_VOLUME
 tools/ctl.sh greet                   # 立刻念一句招呼台詞（測試用）
+tools/ctl.sh anim 下雨的天空          # 立刻畫一段動畫（不給主題就隨機）
+tools/ctl.sh schedule 20 30 8 22     # 招呼每 20 分鐘、動畫每 30 分鐘、8 點到 22 點；不給參數就顯示目前設定
 tools/ctl.sh profile off             # 關掉雲端記憶（on 打開），存在裝置上，下一次對話生效
 tools/ctl.sh profile refresh         # 手機改了試算表（個性或記憶）後，立刻重新讀
 ```
@@ -156,6 +161,10 @@ tools/ctl.sh profile refresh         # 手機改了試算表（個性或記憶�
 | <img src="docs/img/screens/standby.png" width="280" alt="待機：右邊放大的「亮亮」與「待機中」"> | <img src="docs/img/screens/listening.gif" width="280" alt="聆聽中：耳朵，聲波一道道傳進耳朵"> | <img src="docs/img/screens/speaking.gif" width="280" alt="說話中：嘴巴開合，聲波往外傳"> |
 | **唱歌中** | **查詢中** | **連線中** |
 | <img src="docs/img/screens/singing.gif" width="280" alt="唱歌中：音符上下跳動"> | <img src="docs/img/screens/searching.gif" width="280" alt="查詢中：嘴巴動畫"> | <img src="docs/img/screens/connecting.png" width="280" alt="連線中：太陽圖示"> |
+| **畫動畫（gpt-5.5 編排「下雨的天空」）** | | |
+| <img src="docs/img/screens/anim-rain.gif" width="280" alt="雲下面的雨絲一格一格往下落，底下有 RAIN 字樣"> | | |
+
+動畫截圖用 `tools/screenshot.sh <輸出目錄> --anim <主題>`，請亮亮畫一段並把每一格存成 GIF。
 
 截圖由裝置的畫面緩衝直接讀回：指令介面的 `screen.dump` 傳回最後一次送上螢幕的 1 KB 點陣，`tools/screenshot.sh <輸出目錄>` 依序切換各畫面、存成 PNG 與 GIF，再切回待機。全家福預設遮掉，加 `--keep-photo` 才保留，那種截圖不要上傳。
 
@@ -264,6 +273,29 @@ tools/ctl.sh profile refresh         # 手機改了試算表（個性或記憶�
 | ESP32 寫入一次 | 6.6 到 6.8 秒 |
 | 讀取時機 | 待機時讀、存 flash。對話中讀的話，主人的第一句話會比記憶先到，heap 也掉到 22 KB |
 | 端對端 | 說「我最喜歡紫色」→ 模型自己寫進家人檔案 → 對話結束自動同步 → 下一次問「你知道我最喜歡什麼顏色嗎」→「我記得是紫色！」 |
+
+### 畫動畫
+
+| 項目 | 結果 |
+|---|---|
+| 格式 | 每個圖形是一行字串，例如 `C 64 30 12 1`（圓心 64,30、半徑 12、實心），比每個圖形一個 JSON 物件少一半 token |
+| 編排時間 | 筆電呼叫 `gpt-5.5` 8 到 10 秒；ESP32 上 13 到 17 秒（含兩次 TLS）。`gpt-5.4-mini` 只要 3 到 5 秒，但圖形少一半、畫面較簡陋，所以預設用 `gpt-5.5` |
+| 大小 | 一段 4 到 6 格、75 到 96 個圖形，動畫 JSON 1.1 到 1.4 KB，整個回應約 5 KB |
+| 記憶體 | 對話中畫（兩條 TLS 同開）heap 最低 36.7 KB；畫面執行緒 stack 3.5 KB，最少剩 1.6 KB |
+
+### 打斷說話
+
+板子沒有回音消除，喇叭離麥克風只有幾公分。音量 110 時，回音傳到麥克風約 87 到 89 dB（int16 滿刻度約 90），麥克風幾乎被自己的聲音塞滿，人聲疊不上去；用「麥克風比喇叭大聲多少」來判斷時，只放回音就一直誤判。
+
+所以只在喇叭安靜的空檔聽：最近 180 ms 都沒送聲音進喇叭，麥克風又比底噪高 15 dB、連續 120 ms，就算插話。偵測到後丟掉還沒播的語音、送 `response.cancel`、補送最近 300 ms 的錄音，再改成聆聽。
+
+| 測試（筆電喇叭播人聲） | 結果 |
+|---|---|
+| 句間空檔的麥克風 | 只有回音時 38 到 39 dB，底噪 31 到 33 dB；有人說話時 48 到 58 dB |
+| 只放回音（講一段長故事） | 不會誤判 |
+| 講故事時播「等一下等一下，今天星期幾」 | 2 輪都停下來 |
+
+限制：要等到下一個句間空檔才會停，主人前面講的話大多沒收到，停下來後要再說一次。旁邊有人聊天或開電視，碰到空檔也可能讓它停。
 
 ### OpenAI 模型停用盤點
 

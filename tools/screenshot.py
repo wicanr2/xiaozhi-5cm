@@ -83,6 +83,7 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--host", default=env.get("MDNS_HOSTNAME", "liangliang") + ".local")
     ap.add_argument("--keep-photo", action="store_true")
+    ap.add_argument("--anim", metavar="主題", help="請亮亮畫一段動畫，把各格存成 anim-<主題>.gif（全螢幕動畫，不含全家福）")
     a = ap.parse_args()
     ip = ctl.mdns_resolve(a.host) if a.host.endswith(".local") else a.host
     c = ctl.Conn(ip, env["CONTROL_TOKEN"])
@@ -93,6 +94,30 @@ def main():
 
     def grab():
         return decode(c.call({"cmd": "screen.dump"})["fb"])
+
+    if a.anim:
+        c.call({"cmd": "screen.show", "name": "standby"})
+        time.sleep(0.5)
+        base = grab().tobytes()
+        c.call({"cmd": "anim", "idea": a.anim})
+        # 等模型編排（約 10 到 20 秒），畫面離開待機就開始收集不同的格
+        t_end = time.time() + 60
+        while time.time() < t_end and grab().tobytes() == base:
+            time.sleep(0.3)
+        frames, seen, t_end = [], set(), time.time() + 5
+        while time.time() < t_end:
+            im = grab()
+            k = im.tobytes()
+            if k != base and k not in seen:
+                seen.add(k)
+                frames.append(im)
+        if not frames:
+            sys.exit("沒有收到動畫")
+        imgs = [render(f) for f in frames]
+        name = out / f"anim-{a.anim}.gif"
+        imgs[0].save(name, save_all=True, append_images=imgs[1:], duration=250, loop=0)
+        print(f"{name.name}：{len(frames)} 格")
+        return
 
     c.call({"cmd": "screen.show", "name": "standby"})
     time.sleep(0.5)

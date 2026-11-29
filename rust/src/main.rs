@@ -15,7 +15,9 @@
 //!
 //! 所有執行緒開機時建立，對話中不再建立新執行緒：Rust std 在 ESP-IDF 上每條執行緒結束後約有 200 bytes 不會釋放。
 
+mod anim;
 mod audio;
+mod barge;
 mod ctl;
 mod config {
     include!(concat!(env!("OUT_DIR"), "/config.rs"));
@@ -67,6 +69,8 @@ static CLIP_WAKE: &[u8] = include_bytes!("../assets/clips/wake.pcm");
 
 pub struct Shared {
     pub speaking: AtomicBool,
+    /// 麥克風執行緒偵測到插話，由對話迴圈處理（取消回覆、回到聆聽）
+    pub barge: AtomicBool,
     /// 最後一次寫完語音的時間（開機後毫秒）
     pub last_play_ms: AtomicU32,
     /// 在這個時間之前不上傳麥克風
@@ -99,9 +103,33 @@ fn local_hour() -> Option<u32> {
     (secs > 1_700_000_000).then(|| ((secs + 8 * 3600) / 3600 % 24) as u32)
 }
 
+/// 招呼與待機動畫的排程：開機時取 device.env 的值，NVS 存過就用 NVS（指令介面 schedule 可改）
+pub mod schedule {
+    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+    static PACKED: AtomicU32 = AtomicU32::new(0);
+
+    pub fn init(saved: Option<[u8; 4]>) {
+        let c = crate::config::IDLE_CALL_MINUTES.min(240) as u8;
+        let a = crate::config::ANIM_IDLE_MINUTES.min(240) as u8;
+        let (h0, h1) = crate::config::ACTIVE_HOURS;
+        set(saved.unwrap_or([c, a, h0 as u8, h1 as u8]));
+    }
+
+    /// [招呼分鐘, 動畫分鐘, 開始小時, 結束小時]
+    pub fn get() -> [u8; 4] {
+        PACKED.load(Relaxed).to_be_bytes()
+    }
+
+    pub fn set(s: [u8; 4]) {
+        PACKED.store(u32::from_be_bytes(s), Relaxed);
+    }
+}
+
+/// 在招呼時段內；開始大於結束表示跨午夜（例如 20 到 2）
 fn in_active_hours() -> bool {
-    let (start, end) = config::ACTIVE_HOURS;
-    local_hour().is_some_and(|h| h >= start && h < end)
+    let s = schedule::get();
+    let (start, end) = (s[2] as u32, s[3] as u32);
+    local_hour().is_some_and(|h| if start <= end { h >= start && h < end } else { h >= start || h < end })
 }
 
 pub enum Trigger {
@@ -146,6 +174,7 @@ fn run() -> Result<()> {
     // Wi-Fi 候選：指令介面存在 NVS 的清單，加上 device.env 編進韌體的清單
     let store = ctl::Store::open(nvs.clone())?;
     profile::MODE_ON.store(store.profile_mode(), Relaxed);
+    schedule::init(store.schedule());
     let networks = store.networks(config::WIFI);
     ui.show(Screen::Wifi);
     let wifi = wifi::connect(peripherals.modem, sysloop, nvs, &networks)?;
@@ -169,6 +198,7 @@ fn run() -> Result<()> {
     let (net_tx, net_rx) = channel();
     let shared = Arc::new(Shared {
         speaking: AtomicBool::new(false),
+        barge: AtomicBool::new(false),
         last_play_ms: AtomicU32::new(0),
         mic_resume_ms: AtomicU32::new(0),
         volume: AtomicI32::new(config::SPEAKER_VOLUME),
@@ -204,13 +234,14 @@ fn run() -> Result<()> {
     spawn_mic(shared.clone(), trigger_tx.clone(), recorder)?;
     spawn_button(peripherals.pins.gpio9, trigger_tx)?;
 
-    let idle_call_ms = config::IDLE_CALL_MINUTES * 60_000;
     let mut last_conversation = now_ms();
     // 待機時定期記錄 heap，觀察多次對話後是否有洩漏
     const HEAP_LOG_MS: u32 = 5 * 60_000;
     let mut last_heap_log = now_ms();
     const PROFILE_REFRESH_MS: u32 = 60 * 60_000;
     let mut last_profile = now_ms();
+    // 待機隨機動畫（間隔見 schedule，0 = 關閉）
+    let mut last_anim = now_ms();
     let mut walk_at = config::HEAP_WALK.then(|| now_ms().wrapping_add(30_000));
     let mut rounds = 0u32;
     // 招呼台詞輪流用；開機時從隨機一句開始，重開機不會老是同一句
@@ -226,6 +257,9 @@ fn run() -> Result<()> {
                 Ok(Trigger::Button) | Ok(Trigger::WakeWord) => break false,
                 Ok(Trigger::Greet) => break true,
                 Err(_) => {
+                    let sched = schedule::get();
+                    let idle_call_ms = sched[0] as u32 * 60_000;
+                    let anim_idle_ms = sched[1] as u32 * 60_000;
                     if walk_at.is_some_and(reached) {
                         walk_at = None;
                         heapwalk::dump(&format!("第 {rounds} 次對話後"));
@@ -239,11 +273,20 @@ fn run() -> Result<()> {
                         last_profile = now_ms();
                         let _ = shared.net.send(tools::NetJob::RefreshProfile);
                     }
+                    if anim_idle_ms > 0
+                        && now_ms().wrapping_sub(last_anim) > anim_idle_ms
+                        && now_ms().wrapping_sub(last_conversation) > 60_000
+                        && in_active_hours()
+                    {
+                        last_anim = now_ms();
+                        info!("待機隨機動畫");
+                        let _ = shared.net.send(tools::NetJob::Anim { idea: anim::random_idea(), ui: ui.clone(), reply: None });
+                    }
                     if idle_call_ms > 0
                         && now_ms().wrapping_sub(last_conversation) > idle_call_ms
                         && in_active_hours()
                     {
-                        info!("待機 {} 分鐘，主動招呼", config::IDLE_CALL_MINUTES);
+                        info!("待機 {} 分鐘，主動招呼", sched[0]);
                         break true;
                     }
                 }
@@ -333,6 +376,11 @@ fn spawn_mic(shared: Arc<Shared>, trigger: Sender<Trigger>, recorder: record::Re
         let mut pcm16 = Vec::with_capacity(audio::FRAME_SAMPLES * 2 / 3 + 4);
         let mut ulaw = Vec::with_capacity(audio::FRAME_SAMPLES / 3);
         let mut kws_active = true;
+        let mut detector = barge::Detector::new();
+        let mut was_speaking = false;
+        // 插話後先把最近 300 ms 的聲音補送，伺服器的 VAD 才抓得到開頭
+        let mut preroll: std::collections::VecDeque<u8> = std::collections::VecDeque::with_capacity(2400);
+        let mut barging = false;
         loop {
             if let Err(e) = audio::read(&mut pcm) {
                 warn!("{e}");
@@ -371,11 +419,42 @@ fn spawn_mic(shared: Arc<Shared>, trigger: Sender<Trigger>, recorder: record::Re
             }
 
             // 對話聆聽中：上傳 8 kHz μ-law
-            let Some(sender) = session else { continue };
-            if shared.speaking.load(Relaxed) || !reached(shared.mic_resume_ms.load(Relaxed)) {
+            let Some(sender) = session else {
+                was_speaking = false;
+                continue;
+            };
+            let speaking = shared.speaking.load(Relaxed);
+            let ref_ms = audio::take_ref_energy();
+            if speaking && !was_speaking {
+                detector.start();
+                preroll.clear();
+                barging = false;
+            }
+            was_speaking = speaking;
+            down.process(&pcm, &mut ulaw);
+            if speaking && !barging {
+                // 說話中：不上傳，只偵測插話
+                preroll.extend(ulaw.iter().copied());
+                while preroll.len() > 2400 {
+                    preroll.pop_front();
+                }
+                if detector.feed(&pcm, ref_ms) {
+                    audio::MUTE_OUTPUT.store(true, Relaxed);
+                    shared.barge.store(true, Relaxed);
+                    barging = true;
+                    let (a, b) = preroll.as_slices();
+                    for part in [a, b] {
+                        for c in part.chunks(480) {
+                            let _ = sender.send_audio(c);
+                        }
+                    }
+                    preroll.clear();
+                } else {
+                    continue;
+                }
+            } else if !barging && !reached(shared.mic_resume_ms.load(Relaxed)) {
                 continue;
             }
-            down.process(&pcm, &mut ulaw);
             if let Err(e) = sender.send_audio(&ulaw) {
                 warn!("上傳麥克風失敗：{e}");
             }

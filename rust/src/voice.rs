@@ -84,6 +84,11 @@ pub fn stream(system: &str, user: &str, audio_tx: &SyncSender<AudioChunk>) -> Re
         if n == 0 {
             break;
         }
+        if crate::tools::STREAM_CANCEL.load(std::sync::atomic::Ordering::Relaxed) {
+            log::info!("主人插話，停止接收 gpt-audio");
+            audio.finish(audio_tx);
+            return Ok(b64_chars as f32 * 3.0 / 4.0 / 48_000.0);
+        }
         let mut i = 0;
         while i < n {
             if in_audio {

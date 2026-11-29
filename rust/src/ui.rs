@@ -2,6 +2,7 @@
 //!
 //! 畫面由獨立執行緒繪製：其他執行緒用 `Ui::show` 切換畫面，聆聽與說話時每 ANIM_MS 換一張動畫。
 //! 中文字形與動畫由 tools/scripts/make_oled_ui.py 在建置時產生，只收錄本檔字串裡出現的字。
+//! `Ui::play` 播放 LLM 編排的全螢幕動畫（anim.rs），播放中收到的畫面切換等播完才顯示。
 
 use std::{
     sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender},
@@ -11,7 +12,27 @@ use std::{
 use anyhow::Result;
 use log::warn;
 
-use crate::display::Display;
+use embedded_graphics::{
+    mono_font::{ascii::FONT_6X10, MonoTextStyle},
+    pixelcolor::BinaryColor,
+    prelude::*,
+    primitives::{Circle, Ellipse, Line, PrimitiveStyle, Rectangle, Triangle},
+    text::{Baseline, Text},
+};
+
+use crate::{
+    anim::{Anim, Prim},
+    display::Display,
+};
+
+/// 畫面執行緒 stack：播動畫時（embedded-graphics 畫圓、三角形、文字）實測最少剩約 1 KB／3 KB，加到 3.5 KB
+/// 一段動畫最多播這麼久，避免蓋住狀態畫面太久
+const ANIM_MAX_MS: u32 = 15_000;
+
+enum Msg {
+    Show(Screen),
+    Play(Box<Anim>),
+}
 
 /// 太陽圖示 32x32 與全家福 64x64（build.sh 產生；全家福沒有時是空的）
 static SUN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sun.raw"));
@@ -88,7 +109,7 @@ const NAME: &str = "亮亮";
 
 #[derive(Clone)]
 pub struct Ui {
-    tx: Sender<Screen>,
+    tx: Sender<Msg>,
 }
 
 impl Ui {
@@ -96,17 +117,22 @@ impl Ui {
     pub fn spawn(display: Option<Display>) -> Result<Self> {
         let (tx, rx) = channel();
         if let Some(d) = display {
-            std::thread::Builder::new().name("ui".into()).stack_size(3072).spawn(move || run(d, rx))?;
+            std::thread::Builder::new().name("ui".into()).stack_size(3584).spawn(move || run(d, rx))?;
         }
         Ok(Self { tx })
     }
 
     pub fn show(&self, screen: Screen) {
-        let _ = self.tx.send(screen);
+        let _ = self.tx.send(Msg::Show(screen));
+    }
+
+    /// 播放全螢幕動畫，播完回到最新的狀態畫面
+    pub fn play(&self, anim: Anim) {
+        let _ = self.tx.send(Msg::Play(Box::new(anim)));
     }
 }
 
-fn run(mut d: Display, rx: Receiver<Screen>) {
+fn run(mut d: Display, rx: Receiver<Msg>) {
     let mut screen = Screen::Hello;
     let mut frame = 0usize;
     let mut dirty = true;
@@ -123,12 +149,19 @@ fn run(mut d: Display, rx: Receiver<Screen>) {
         }
         let wait = if screen.anim().is_some() { Duration::from_millis(ANIM_MS) } else { Duration::from_secs(3600) };
         match rx.recv_timeout(wait) {
-            Ok(s) if s != screen => {
+            Ok(Msg::Show(s)) if s != screen => {
                 screen = s;
                 frame = 0;
                 dirty = true;
             }
-            Ok(_) => {}
+            Ok(Msg::Show(_)) => {}
+            Ok(Msg::Play(a)) => {
+                if let Some(s) = play(&mut d, a, &rx) {
+                    screen = s;
+                }
+                frame = 0;
+                dirty = true;
+            }
             Err(RecvTimeoutError::Timeout) => {
                 frame = (frame + 1) % ANIM_FRAMES;
                 dirty = true;
@@ -157,6 +190,79 @@ fn draw(d: &mut Display, screen: Screen, frame: usize) {
     } else {
         d.draw_raw(x0 as usize + (w as usize - 32) / 2, 6, 32, 32, SUN);
         text_center(d, screen.text(), x0, w, 46, 1);
+    }
+    if let Err(e) = d.flush() {
+        warn!("螢幕更新失敗：{e}");
+    }
+}
+
+/// 播放動畫；期間收到的畫面切換只記下最後一個，播完回傳。再收到新動畫就改播新的
+fn play(d: &mut Display, first: Box<Anim>, rx: &Receiver<Msg>) -> Option<Screen> {
+    let mut latest = None;
+    let mut cur = first;
+    'anim: loop {
+        let total = cur.duration_ms().min(ANIM_MAX_MS);
+        let t0 = crate::now_ms();
+        let mut i = 0usize;
+        while crate::now_ms().wrapping_sub(t0) < total {
+            draw_anim_frame(d, &cur, &cur.frames[i % cur.frames.len()]);
+            if i == 0 {
+                // SAFETY: 查詢目前 task 的 stack 剩餘最小值（bytes）
+                log::info!("動畫「{}」{} 格，[stack] 畫面執行緒剩餘最少 {} bytes", cur.title, cur.frames.len(), unsafe {
+                    esp_idf_svc::sys::uxTaskGetStackHighWaterMark(core::ptr::null_mut())
+                });
+            }
+            i += 1;
+            let deadline = crate::now_ms().wrapping_add(cur.frame_ms);
+            loop {
+                let left = deadline.wrapping_sub(crate::now_ms()) as i32;
+                if left <= 0 {
+                    break;
+                }
+                match rx.recv_timeout(Duration::from_millis(left as u64)) {
+                    Ok(Msg::Show(s)) => latest = Some(s),
+                    Ok(Msg::Play(n)) => {
+                        cur = n;
+                        continue 'anim;
+                    }
+                    Err(RecvTimeoutError::Timeout) => break,
+                    Err(RecvTimeoutError::Disconnected) => return latest,
+                }
+            }
+        }
+        return latest;
+    }
+}
+
+fn draw_anim_frame(d: &mut Display, a: &Anim, prims: &[Prim]) {
+    d.clear();
+    let on = BinaryColor::On;
+    let stroke = PrimitiveStyle::with_stroke(on, 1);
+    let fill = PrimitiveStyle::with_fill(on);
+    let st = |f: bool| if f { fill } else { stroke };
+    let pt = |x: i16, y: i16| Point::new(x as i32, y as i32);
+    let sz = |w: i16, h: i16| Size::new(w.max(0) as u32, h.max(0) as u32);
+    for p in prims {
+        let _ = match *p {
+            Prim::Line([x1, y1, x2, y2]) => Line::new(pt(x1, y1), pt(x2, y2)).into_styled(stroke).draw(d),
+            Prim::Rect([x, y, w, h], f) => Rectangle::new(pt(x, y), sz(w, h)).into_styled(st(f)).draw(d),
+            Prim::Circle([cx, cy, r], f) => {
+                let r = r.clamp(0, 128);
+                Circle::new(pt(cx - r, cy - r), (2 * r + 1) as u32).into_styled(st(f)).draw(d)
+            }
+            Prim::Ellipse([cx, cy, rx, ry], f) => {
+                let (rx, ry) = (rx.clamp(0, 128), ry.clamp(0, 128));
+                Ellipse::new(pt(cx - rx, cy - ry), sz(2 * rx + 1, 2 * ry + 1)).into_styled(st(f)).draw(d)
+            }
+            Prim::Tri([x1, y1, x2, y2, x3, y3], f) => {
+                Triangle::new(pt(x1, y1), pt(x2, y2), pt(x3, y3)).into_styled(st(f)).draw(d)
+            }
+            Prim::Pixel([x, y]) => Pixel(pt(x, y), on).draw(d),
+            Prim::Text(i, [x, y]) => {
+                let s = a.texts.get(i as usize).map(String::as_str).unwrap_or("");
+                Text::with_baseline(s, pt(x, y), MonoTextStyle::new(&FONT_6X10, on), Baseline::Top).draw(d).map(|_| ())
+            }
+        };
     }
     if let Err(e) = d.flush() {
         warn!("螢幕更新失敗：{e}");

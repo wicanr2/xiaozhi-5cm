@@ -1,7 +1,7 @@
 //! ES8311 + I2S（透過 components/xz_audio 的 C shim，底層是 Espressif esp_codec_dev）。
 //! codec 收放都跑 24 kHz 單聲道 16-bit（同 xmini-c3-v3 的 C++ 設定）。
 
-use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::Relaxed};
 
 use anyhow::{bail, Result};
 use esp_idf_svc::sys;
@@ -27,6 +27,26 @@ pub fn read(buf: &mut [i16]) -> Result<()> {
         bail!("麥克風讀取失敗：{err}");
     }
     Ok(())
+}
+
+/// 插話後到下一段回覆開始前，丟掉所有要播的聲音（舊回覆剩下的語音、清唱、音樂盒）
+pub static MUTE_OUTPUT: AtomicBool = AtomicBool::new(false);
+/// 上次讀取後送進喇叭的最大均方值（f32 位元；正數的位元大小順序與數值相同，可用 fetch_max）
+static REF_MS: AtomicU32 = AtomicU32::new(0);
+
+/// 插話偵測用：讀出並歸零
+pub fn take_ref_energy() -> f32 {
+    f32::from_bits(REF_MS.swap(0, Relaxed))
+}
+
+fn note_energy(buf: &[i16], gain_q8: i32) {
+    if buf.is_empty() {
+        return;
+    }
+    let sum: i64 = buf.iter().map(|&x| x as i64 * x as i64).sum();
+    let g = gain_q8 as f32 / 256.0;
+    let ms = sum as f32 / buf.len() as f32 * g * g;
+    REF_MS.fetch_max(ms.to_bits(), Relaxed);
 }
 
 /// 音量 100 以上的數位加強倍數（Q8，256 = 1 倍）
@@ -56,7 +76,11 @@ fn write_raw(buf: &[i16]) -> Result<()> {
 
 /// 阻塞寫完 buf（喇叭）。音量超過 100 時先數位放大再軟限幅
 pub fn write(buf: &[i16]) -> Result<()> {
+    if MUTE_OUTPUT.load(Relaxed) {
+        return Ok(());
+    }
     let g = BOOST_Q8.load(Relaxed);
+    note_energy(buf, g);
     if g == 256 {
         return write_raw(buf);
     }

@@ -83,6 +83,8 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
         match rt.events.recv_timeout(Duration::from_millis(100)) {
             Ok(Event::SpeechStarted) => last_activity = now_ms(),
             Ok(Event::ResponseCreated) => {
+                // 新的回覆：恢復播放（插話後靜音的狀態到這裡結束）
+                audio::MUTE_OUTPUT.store(false, Relaxed);
                 if !shared.speaking.swap(true, Relaxed) {
                     speaking_since = now_ms();
                     audio::enable_pa(true);
@@ -122,6 +124,12 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
                             tools::reply(&sender, &call_id, &out)?;
                         }
                     }
+                } else if name == "draw_animation" {
+                    let idea = serde_json::from_str::<serde_json::Value>(&arguments)
+                        .ok()
+                        .and_then(|a| a["idea"].as_str().map(str::to_string))
+                        .unwrap_or_else(crate::anim::random_idea);
+                    let _ = shared.net.send(tools::NetJob::Anim { idea, ui: ui.clone(), reply: Some((sender.clone(), call_id)) });
                 } else if name == "memory" {
                     let _ = shared.net.send(tools::NetJob::Memory { sender: sender.clone(), call_id, arguments });
                 } else if name == "web_search" {
@@ -154,6 +162,23 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
             Ok(_) | Err(_) => {}
         }
 
+        // 插話：取消目前的回覆、丟掉還沒播的聲音，立刻回到聆聽（麥克風執行緒已開始上傳）
+        if shared.barge.swap(false, Relaxed) {
+            info!("主人插話，停止說話");
+            let _ = sender.send_text(r#"{"type":"response.cancel"}"#);
+            tools::STREAM_CANCEL.store(true, Relaxed);
+            if let Some((call_id, s)) = song.take() {
+                tools::reply(&sender, &call_id, &serde_json::json!({"ok": false, "stopped": s.name, "reason": "主人插話"}).to_string())?;
+            }
+            song_ready = false;
+            response_done = false;
+            goodbye = false;
+            shared.speaking.store(false, Relaxed);
+            audio::enable_pa(false);
+            shared.mic_resume_ms.store(now_ms(), Relaxed);
+            last_activity = now_ms();
+            ui.show(Screen::Listening);
+        }
         // 唱歌：前一句說完、喇叭播完才開始，播完回填結果讓模型接話
         if song_ready && now_ms().wrapping_sub(shared.last_play_ms.load(Relaxed)) > PLAYBACK_IDLE_MS {
             song_ready = false;
@@ -205,6 +230,8 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
 
     *shared.session.lock().unwrap() = None;
     shared.speaking.store(false, Relaxed);
+    shared.barge.store(false, Relaxed);
+    audio::MUTE_OUTPUT.store(false, Relaxed);
     audio::enable_pa(false);
     // 先釋放所有送出端與連線（WebSocket、TLS、重組緩衝），再記錄 heap
     drop(sender);

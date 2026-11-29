@@ -38,6 +38,8 @@ const LINE_CAP: u64 = 1024;
 const NVS_NAMESPACE: &str = "xz_ctl";
 const NVS_KEY: &str = "wifi";
 const NVS_PROFILE_MODE: &str = "cloud_mem";
+/// 招呼與動畫排程：u32 由高到低四個 byte＝招呼間隔分鐘、動畫間隔分鐘、開始小時、結束小時
+const NVS_SCHEDULE: &str = "schedule";
 
 #[derive(Serialize, Deserialize, Clone)]
 struct Saved {
@@ -75,6 +77,16 @@ impl Store {
 
     fn set_profile_mode(&mut self, on: bool) -> Result<()> {
         self.nvs.set_u8(NVS_PROFILE_MODE, on as u8)?;
+        Ok(())
+    }
+
+    /// 存過的排程 [招呼分鐘, 動畫分鐘, 開始小時, 結束小時]；沒存過回傳 None（用 device.env 的值）
+    pub fn schedule(&self) -> Option<[u8; 4]> {
+        self.nvs.get_u32(NVS_SCHEDULE).ok().flatten().map(u32::to_be_bytes)
+    }
+
+    fn set_schedule(&mut self, s: [u8; 4]) -> Result<()> {
+        self.nvs.set_u32(NVS_SCHEDULE, u32::from_be_bytes(s))?;
         Ok(())
     }
 
@@ -181,7 +193,28 @@ impl Ctl {
                     "uptime_s": now_ms() / 1000,
                     "standby": self.shared.standby.load(Relaxed),
                     "cloud_memory": if crate::profile::configured() { json!(crate::profile::enabled()) } else { json!("未設定") },
+                    "schedule": schedule_json(),
                 })
+            }
+            // 招呼與待機動畫的間隔（分鐘，0 = 關閉）與時段（台灣時間，開始小時含、結束小時不含），存在 NVS
+            "schedule" => {
+                let cur = crate::schedule::get();
+                let pick = |k: &str, old: u8, max: u64| -> Result<u8> {
+                    match req[k].as_u64() {
+                        None => Ok(old),
+                        Some(v) if v <= max => Ok(v as u8),
+                        Some(v) => bail!("{k} 超出範圍：{v}（最大 {max}）"),
+                    }
+                };
+                let s = [
+                    pick("greet_minutes", cur[0], 240)?,
+                    pick("anim_minutes", cur[1], 240)?,
+                    pick("start", cur[2], 24)?,
+                    pick("end", cur[3], 24)?,
+                ];
+                crate::schedule::set(s);
+                self.store.set_schedule(s)?;
+                json!({"ok": true, "schedule": schedule_json()})
             }
             "wifi.list" => json!({
                 "ok": true,
@@ -269,6 +302,12 @@ impl Ctl {
                 let _ = self.shared.net.send(tools::NetJob::RefreshProfile);
                 json!({"ok": true, "message": "已排入，約 10 秒後生效"})
             }
+            // 請模型畫一段動畫（idea 沒給就隨機挑主題）
+            "anim" => {
+                let idea = req["idea"].as_str().filter(|s| !s.is_empty()).map(str::to_string).unwrap_or_else(crate::anim::random_idea);
+                let _ = self.shared.net.send(tools::NetJob::Anim { idea, ui: self.ui.clone(), reply: None });
+                json!({"ok": true, "message": "已排入，約 10 秒後在螢幕播放"})
+            }
             // 立刻做一次待機招呼（測試台詞）；對話中不做
             "greet" => {
                 if !self.shared.standby.load(Relaxed) {
@@ -301,4 +340,9 @@ fn reply(out: &mut &TcpStream, v: &Value) -> Result<()> {
     s.push('\n');
     out.write_all(s.as_bytes())?;
     Ok(())
+}
+
+fn schedule_json() -> serde_json::Value {
+    let s = crate::schedule::get();
+    json!({"greet_minutes": s[0], "anim_minutes": s[1], "start": s[2], "end": s[3]})
 }

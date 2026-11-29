@@ -53,6 +53,13 @@ pub fn definitions() -> serde_json::Value {
         },
         {
             "type": "function",
+            "name": "draw_animation",
+            "description": "在螢幕上畫一段小動畫。主人要你畫畫、變魔術、表演給他看，或聊到適合畫出來的東西時呼叫，idea 填要畫的主題（例如：跳舞的貓、下雨天）。畫圖要等約 10 秒，呼叫前先說一句「我來畫某某給你看，等我一下」。回傳時動畫已經在螢幕上播放，再用一句話說你畫了什麼",
+            "parameters": {"type": "object", "properties": {"idea": {"type": "string", "description": "要畫的主題"}},
+                           "required": ["idea"]}
+        },
+        {
+            "type": "function",
             "name": "end_conversation",
             "description": "主人說再見、拜拜、晚安，或表示不聊了時呼叫，然後簡短道別",
             "parameters": {"type": "object", "properties": {}}
@@ -121,6 +128,9 @@ pub fn reply(sender: &RtSender, call_id: &str, output: &str) -> Result<()> {
 pub static NET_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// 交給常駐網路執行緒的工作
+/// 插話時設為 true：正在串流的 gpt-audio（清唱、招呼）停止接收
+pub static STREAM_CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub enum NetJob {
     /// 網路查詢，查完回填工具結果
     Search { sender: RtSender, call_id: String, arguments: String },
@@ -132,6 +142,8 @@ pub enum NetJob {
     RefreshProfile,
     /// memory 工具：轉給雲端，結果回填
     Memory { sender: RtSender, call_id: String, arguments: String },
+    /// 請模型編排動畫並在螢幕播放；reply 有值時（對話中的 draw_animation）回填工具結果
+    Anim { idea: String, ui: crate::ui::Ui, reply: Option<(RtSender, String)> },
 }
 
 /// 網路查詢與 gpt-audio 都要 TLS 連線、要幾秒到幾十秒，放在常駐執行緒，做完直接回填。
@@ -159,10 +171,14 @@ pub fn spawn_net_worker(jobs: Receiver<NetJob>) -> Result<()> {
                     let _ = reply(&sender, &call_id, &output);
                 }
                 NetJob::Sing { sender, call_id, arguments, audio } => {
+                    STREAM_CANCEL.store(false, Relaxed);
                     let song = arg_str(&arguments, "song");
                     log_heap("清唱前");
                     let t0 = std::time::Instant::now();
                     let output = match voice::stream(voice::SING_SYSTEM, &format!("請唱：{song}"), &audio) {
+                        Ok(_) if STREAM_CANCEL.load(Relaxed) => {
+                            serde_json::json!({"ok": false, "stopped": song, "reason": "主人插話，先聽主人說"}).to_string()
+                        }
                         Ok(sec) if sec > 1.0 => {
                             info!("清唱「{song}」{sec:.1} 秒，{} ms", t0.elapsed().as_millis());
                             serde_json::json!({"ok": true, "sang": song, "seconds": sec as u32}).to_string()
@@ -178,6 +194,7 @@ pub fn spawn_net_worker(jobs: Receiver<NetJob>) -> Result<()> {
                     let _ = reply(&sender, &call_id, &output);
                 }
                 NetJob::Say { line, audio, done } => {
+                    STREAM_CANCEL.store(false, Relaxed);
                     let ok = match voice::stream(voice::SAY_SYSTEM, &voice::say_prompt(&line), &audio) {
                         Ok(sec) => {
                             info!("招呼「{line}」{sec:.1} 秒");
@@ -202,6 +219,27 @@ pub fn spawn_net_worker(jobs: Receiver<NetJob>) -> Result<()> {
                     let out = profile::memory_op(&arguments);
                     info!("記憶寫入結果：{}", out.chars().take(160).collect::<String>());
                     let _ = reply(&sender, &call_id, &out);
+                }
+                NetJob::Anim { idea, ui, reply: to } => {
+                    log_heap("動畫前");
+                    let t0 = std::time::Instant::now();
+                    let out = match crate::anim::generate(&idea) {
+                        Ok(a) => {
+                            let prims: usize = a.frames.iter().map(Vec::len).sum();
+                            info!("動畫「{}」（{idea}）{} 格 {prims} 個圖形，{} ms", a.title, a.frames.len(), t0.elapsed().as_millis());
+                            let out = serde_json::json!({"ok": true, "title": a.title, "seconds": a.duration_ms().min(15_000) / 1000}).to_string();
+                            ui.play(a);
+                            out
+                        }
+                        Err(e) => {
+                            warn!("動畫失敗：{e:?}");
+                            serde_json::json!({"error": "畫不出來，請跟主人說下次再畫"}).to_string()
+                        }
+                    };
+                    log_heap("動畫後");
+                    if let Some((sender, call_id)) = to {
+                        let _ = reply(&sender, &call_id, &out);
+                    }
                 }
             }
             NET_BUSY.store(false, Relaxed);
