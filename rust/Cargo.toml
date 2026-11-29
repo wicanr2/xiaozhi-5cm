@@ -32,6 +32,10 @@ embuild = "0.33.7"
 [[package.metadata.esp-idf-sys.extra_components]]
 remote_component = { name = "espressif/esp_websocket_client", version = "1.8.0" }
 
+# mDNS：區網內用 liangliang.local 找到裝置（Wi-Fi 指令介面）
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/mdns", version = "1.15.1" }
+
 # ES8311 編解碼（C++ 版 xiaozhi 也是用這個 Espressif 元件）
 [[package.metadata.esp-idf-sys.extra_components]]
 remote_component = { name = "espressif/esp_codec_dev", version = "1.6.2" }

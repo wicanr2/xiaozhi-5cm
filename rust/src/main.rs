@@ -16,6 +16,7 @@
 //! 所有執行緒開機時建立，對話中不再建立新執行緒：Rust std 在 ESP-IDF 上每條執行緒結束後約有 200 bytes 不會釋放。
 
 mod audio;
+mod ctl;
 mod config {
     include!(concat!(env!("OUT_DIR"), "/config.rs"));
 }
@@ -137,10 +138,9 @@ fn run() -> Result<()> {
     ui.show(Screen::Hello);
     audio::play_clip(CLIP_WELCOME);
 
-    let networks: Vec<_> = config::WIFI
-        .iter()
-        .map(|(s, p)| wifi::Network { ssid: s.to_string(), password: p.to_string() })
-        .collect();
+    // Wi-Fi 候選：指令介面存在 NVS 的清單，加上 device.env 編進韌體的清單
+    let store = ctl::Store::open(nvs.clone())?;
+    let networks = store.networks(config::WIFI);
     ui.show(Screen::Wifi);
     let wifi = wifi::connect(peripherals.modem, sysloop, nvs, &networks)?;
     let ssid = match wifi.wifi().get_configuration()? {
@@ -148,6 +148,15 @@ fn run() -> Result<()> {
         _ => String::new(),
     };
     let _sntp = EspSntp::new_default()?;
+    let wifi = Arc::new(Mutex::new(wifi));
+    // mDNS：區網內用 <MDNS_HOSTNAME>.local 找到裝置
+    let _mdns = match start_mdns() {
+        Ok(m) => Some(m),
+        Err(e) => {
+            warn!("mDNS 啟動失敗：{e}");
+            None
+        }
+    };
     log_heap("Wi-Fi 連線後");
 
     let (player_tx, player_rx) = channel();
@@ -166,6 +175,17 @@ fn run() -> Result<()> {
     // 播放與查詢都用常駐執行緒，對話中不再建立新執行緒（見 player.rs 的說明）
     player::spawn(player_rx, shared.clone())?;
     tools::spawn_searcher(search_rx)?;
+    if config::CONTROL_TOKEN.is_empty() {
+        warn!("device.env 沒有 CONTROL_TOKEN，Wi-Fi 指令介面不啟動");
+    } else {
+        ctl::spawn(ctl::Ctl {
+            token: config::CONTROL_TOKEN,
+            store,
+            wifi: wifi.clone(),
+            builtin: config::WIFI,
+            shared: shared.clone(),
+        })?;
+    }
     let (trigger_tx, trigger_rx) = channel::<Trigger>();
     let recorder = record::Recorder::spawn()?;
     spawn_mic(shared.clone(), trigger_tx.clone(), recorder)?;
@@ -220,6 +240,15 @@ fn run() -> Result<()> {
             walk_at = Some(now_ms().wrapping_add(30_000));
         }
     }
+}
+
+fn start_mdns() -> Result<esp_idf_svc::mdns::EspMdns> {
+    let mut mdns = esp_idf_svc::mdns::EspMdns::take()?;
+    mdns.set_hostname(config::MDNS_HOSTNAME)?;
+    mdns.set_instance_name("亮亮")?;
+    mdns.add_service(Some("亮亮"), "_xz5cm-ctl", "_tcp", ctl::PORT, &[])?;
+    info!("mDNS：{}.local", config::MDNS_HOSTNAME);
+    Ok(mdns)
 }
 
 fn spawn_mic(shared: Arc<Shared>, trigger: Sender<Trigger>, recorder: record::Recorder) -> Result<()> {

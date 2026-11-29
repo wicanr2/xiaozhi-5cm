@@ -75,6 +75,11 @@ fn main() {
     // 診斷：每次對話結束後列出 heap 區塊（tools/scripts/heapwalk_diff.py 比對）
     let heap_walk = get("HEAP_WALK") == "1";
     out += &format!("pub const HEAP_WALK: bool = {heap_walk};\n");
+    // Wi-Fi 指令介面的 token（空的就不啟動）與 mDNS 名稱
+    let token = get("CONTROL_TOKEN");
+    let hostname = Some(get("MDNS_HOSTNAME")).filter(|s| !s.is_empty()).unwrap_or("liangliang".into());
+    out += &format!("pub const CONTROL_TOKEN: &str = {token:?};\n");
+    out += &format!("pub const MDNS_HOSTNAME: &str = {hostname:?};\n");
     out += "pub const WIFI: &[(&str, &str)] = &[\n";
     for (s, p) in &wifi {
         out += &format!("    ({s:?}, {p:?}),\n");

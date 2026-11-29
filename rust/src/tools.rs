@@ -46,7 +46,7 @@ pub fn definitions() -> serde_json::Value {
     ])
 }
 
-fn wifi_rssi() -> i32 {
+pub fn wifi_rssi() -> i32 {
     let mut info: sys::wifi_ap_record_t = Default::default();
     // SAFETY: Wi-Fi 已連線，info 是有效的輸出緩衝
     if unsafe { sys::esp_wifi_sta_get_ap_info(&mut info) } == 0 {

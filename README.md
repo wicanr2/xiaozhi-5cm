@@ -15,7 +15,8 @@
 | 裝置工具 | 查詢 Wi-Fi 與音量、調整音量、主人道別時結束對話 |
 | 螢幕 | 128×64 單色 OLED。左邊全家福，右邊中文狀態；聆聽時有耳朵動畫，說話時有嘴巴動畫 |
 | 提示音 | 開機歡迎音、喚醒回應；待機太久會主動說「有人在嗎～我是亮亮」 |
-| Wi-Fi | 最多三組，開機時連訊號最強的一組 |
+| Wi-Fi | `device.env` 最多三組，另可從筆電用指令介面新增三組，開機時連訊號最強的一組 |
+| 指令介面 | TCP 9001 一行一個 JSON，mDNS 名稱 `liangliang.local`，查狀態與管理 Wi-Fi |
 
 ## 架構
 
@@ -49,7 +50,7 @@ C3 沒有 PSRAM，連上 Wi-Fi 後可用 heap 約 200 KB，TLS 連線與喚醒�
 | 喚醒到連上 OpenAI | 約 3.5 秒，期間播放喚醒提示音 | 序列埠 log「OpenAI 就緒」 |
 | 講完話到第一段語音 | 約 0.4 到 0.6 秒 | [docs/04](docs/04-native-openai.md) |
 | 網路查詢 | 6 到 10 秒 | 端對端測試 |
-| 對話中最低 free heap | 約 48 KB | 端對端測試 |
+| 對話中最低 free heap | 約 40 KB | 端對端測試 |
 | 連續對話的 heap | 每輪結束時相差 ±150 bytes 內，沒有累積 | 端對端測試，見 docs/05 |
 
 ## 使用步驟
@@ -81,6 +82,7 @@ chmod 600 device.env
 | `WIFI_1_*` 到 `WIFI_3_*` | 最多三組 Wi-Fi。SSID 前後有空白要照實填，整個值用雙引號包起來 |
 | `IDLE_CALL_MINUTES`、`ACTIVE_HOURS` | 待機多久主動招呼（0 = 關閉），以及允許招呼的時段（台灣時間） |
 | `KWS_THRESHOLD` | 喚醒詞門檻 0 到 255，預設 204。越低越容易叫醒，也越容易誤觸發 |
+| `CONTROL_TOKEN`、`MDNS_HOSTNAME` | Wi-Fi 指令介面的 token（空的就不啟動）與 mDNS 名稱，預設 `liangliang` |
 
 給模型的指示放在 `firmware/instructions.txt`，編譯時一起寫進韌體。
 
@@ -118,6 +120,20 @@ docker run --rm -it --device /dev/ttyACM0 --group-add dialout --user $(id -u):$(
   -v "$PWD/tools/scripts":/s:ro xz5cm-esptool:5.7.0 python -I /s/serial_monitor.py /dev/ttyACM0 3600
 ```
 
+### 6. 換 Wi-Fi
+
+不用重新編譯：從同一個區網的筆電執行。
+
+```bash
+tools/ctl.sh status                  # IP、目前的 Wi-Fi、訊號、記憶體
+tools/ctl.sh wifi scan               # 附近的 AP
+tools/ctl.sh wifi add "新的 SSID"     # 密碼先找 device.env 同名的 WIFI_n，找不到會提示輸入
+tools/ctl.sh wifi list
+tools/ctl.sh wifi apply              # 重新開機，挑訊號最強的一組連線
+```
+
+裝置找不到 `liangliang.local` 時，加 `--host <IP>`。`device.env` 的三組一直保留當備援，新增的清單存在裝置上，最多三組。
+
 ## 螢幕
 
 | 狀態 | 畫面 |
@@ -145,6 +161,7 @@ docker run --rm -it --device /dev/ttyACM0 --group-add dialout --user $(id -u):$(
 
 | 工具 | 用途 |
 |---|---|
+| `tools/ctl.sh` | Wi-Fi 指令介面客戶端：查狀態、新增或刪除 Wi-Fi、掃描、重新開機 |
 | `tools/realtime/e2e_speaker.py` | 用筆電喇叭播喚醒詞、問題和「拜拜」給亮亮聽，從序列埠 log 檢查每一輪是否完成 |
 | `tools/realtime/rt_probe.py` | 在主機上模擬裝置連 Realtime，量測延遲與訊息大小 |
 | `tools/realtime/web_search_probe.py` | 量測網路查詢的耗時與回應大小 |
@@ -168,7 +185,7 @@ docker run --rm -it --device /dev/ttyACM0 --group-add dialout --user $(id -u):$(
 ## 注意事項
 
 - 金鑰和 Wi-Fi 密碼會編進韌體，有全家福時照片點陣也在裡面。`rust/target/` 的產物不要公開散布。
-- 換 Wi-Fi 要改 `device.env` 後重新編譯燒錄。
+- Wi-Fi 指令介面的密碼在區網內不加密傳送，請在可信任的網路使用。
 - 分割表只有一個 factory 分割區（約 2.9 MB），不支援 OTA，更新韌體要接 USB。
 - 板子上沒有 BOOT 鍵，只有電源開關，要開始對話只能說喚醒詞。韌體仍保留 GPIO9 按鍵的處理。
 - OpenAI 的語音模型多半會拒絕唱歌（實測 7 次只唱 1 次），所以唱歌改由裝置播音樂盒旋律。要加歌，在 `rust/src/music.rs` 用簡譜字串新增。

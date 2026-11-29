@@ -1,0 +1,232 @@
+//! Wi-Fi 指令介面：TCP 9001 埠，一行一個 JSON，主機端用 tools/ctl.sh 操作。
+//!
+//! 連上後第一行必須是 `{"cmd":"auth","token":"..."}`，token 由 device.env 的 CONTROL_TOKEN 編進韌體，
+//! 錯了就斷線。之後每行一個指令，每個指令回一行 JSON。同時只服務一個連線。
+//!
+//! Wi-Fi 清單存在 NVS（最多三組）。開機時 NVS 清單與 device.env 編進韌體的清單一起當候選，
+//! 挑訊號最強的連；SSID 相同時用 NVS 的密碼。所以 NVS 寫錯也還能連回 device.env 的網路。
+
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    net::{TcpListener, TcpStream},
+    sync::{atomic::Ordering::Relaxed, Arc, Mutex},
+    time::Duration,
+};
+
+use anyhow::{bail, Result};
+use esp_idf_svc::{
+    nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault},
+    sys,
+    wifi::{BlockingWifi, EspWifi},
+};
+use log::{info, warn};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::{now_ms, tools, wifi::Network, Shared};
+
+pub const PORT: u16 = 9001;
+const MAX_SAVED: usize = 3;
+const LINE_CAP: u64 = 1024;
+const NVS_NAMESPACE: &str = "xz_ctl";
+const NVS_KEY: &str = "wifi";
+
+#[derive(Serialize, Deserialize, Clone)]
+struct Saved {
+    ssid: String,
+    password: String,
+}
+
+/// NVS 裡的 Wi-Fi 清單
+pub struct Store {
+    nvs: EspNvs<NvsDefault>,
+}
+
+impl Store {
+    pub fn open(part: EspDefaultNvsPartition) -> Result<Self> {
+        Ok(Self { nvs: EspNvs::new(part, NVS_NAMESPACE, true)? })
+    }
+
+    fn load(&self) -> Vec<Saved> {
+        let mut buf = [0u8; 512];
+        match self.nvs.get_str(NVS_KEY, &mut buf) {
+            Ok(Some(s)) => serde_json::from_str(s).unwrap_or_default(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn save(&mut self, list: &[Saved]) -> Result<()> {
+        self.nvs.set_str(NVS_KEY, &serde_json::to_string(list)?)?;
+        Ok(())
+    }
+
+    /// 開機連線用的候選清單：NVS 在前，再補上 device.env 裡 SSID 不重複的
+    pub fn networks(&self, builtin: &[(&str, &str)]) -> Vec<Network> {
+        let mut out: Vec<Network> =
+            self.load().into_iter().map(|s| Network { ssid: s.ssid, password: s.password }).collect();
+        for (ssid, pw) in builtin {
+            if !out.iter().any(|n| n.ssid.trim() == ssid.trim()) {
+                out.push(Network { ssid: ssid.to_string(), password: pw.to_string() });
+            }
+        }
+        out
+    }
+}
+
+pub struct Ctl {
+    pub token: &'static str,
+    pub store: Store,
+    pub wifi: Arc<Mutex<BlockingWifi<EspWifi<'static>>>>,
+    pub builtin: &'static [(&'static str, &'static str)],
+    pub shared: Arc<Shared>,
+}
+
+pub fn spawn(mut ctl: Ctl) -> Result<()> {
+    let listener = TcpListener::bind(("0.0.0.0", PORT))?;
+    std::thread::Builder::new().name("ctl".into()).stack_size(5 * 1024).spawn(move || {
+        for stream in listener.incoming().flatten() {
+            info!("指令連線：{:?}", stream.peer_addr());
+            if let Err(e) = ctl.serve(stream) {
+                warn!("指令連線結束：{e}");
+            }
+        }
+    })?;
+    info!("Wi-Fi 指令介面在 TCP {PORT} 埠等待");
+    Ok(())
+}
+
+impl Ctl {
+    fn serve(&mut self, stream: TcpStream) -> Result<()> {
+        stream.set_read_timeout(Some(Duration::from_secs(120)))?;
+        // ESP-IDF 的 socket 不支援 dup（try_clone 會回 ENOSYS），讀寫共用同一個 stream 的參考
+        let mut out = &stream;
+        let mut reader = BufReader::new(&stream);
+        let mut line = String::new();
+
+        let mut authed = false;
+        loop {
+            line.clear();
+            // 單行上限 1 KB，避免對方送超長資料吃光記憶體
+            if (&mut reader).take(LINE_CAP).read_line(&mut line)? == 0 {
+                return Ok(());
+            }
+            let req: Value = match serde_json::from_str(line.trim()) {
+                Ok(v) => v,
+                Err(_) => {
+                    reply(&mut out, &json!({"ok": false, "error": "不是 JSON"}))?;
+                    continue;
+                }
+            };
+            let cmd = req["cmd"].as_str().unwrap_or("");
+            if !authed {
+                if cmd == "auth" && req["token"].as_str() == Some(self.token) {
+                    authed = true;
+                    reply(&mut out, &json!({"ok": true}))?;
+                    continue;
+                }
+                warn!("指令連線驗證失敗");
+                std::thread::sleep(Duration::from_secs(1));
+                reply(&mut out, &json!({"ok": false, "error": "驗證失敗"}))?;
+                return Ok(());
+            }
+            let res = self.handle(cmd, &req).unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}));
+            reply(&mut out, &res)?;
+            if res["reboot"].as_bool() == Some(true) {
+                std::thread::sleep(Duration::from_millis(500));
+                info!("依指令重新開機");
+                // SAFETY: 重新開機，不會返回
+                unsafe { sys::esp_restart() };
+            }
+        }
+    }
+
+    fn handle(&mut self, cmd: &str, req: &Value) -> Result<Value> {
+        let mut list = self.store.load();
+        Ok(match cmd {
+            "status" => {
+                let ip = self.wifi.lock().unwrap().wifi().sta_netif().get_ip_info().map(|i| i.ip.to_string()).ok();
+                // SAFETY: 純查詢
+                let (free, min) = unsafe { (sys::esp_get_free_heap_size(), sys::esp_get_minimum_free_heap_size()) };
+                json!({
+                    "ok": true,
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "ip": ip,
+                    "ssid": self.shared.ssid.trim(),
+                    "rssi": tools::wifi_rssi(),
+                    "free_heap": free,
+                    "min_heap": min,
+                    "uptime_s": now_ms() / 1000,
+                    "standby": self.shared.standby.load(Relaxed),
+                })
+            }
+            "wifi.list" => json!({
+                "ok": true,
+                "connected": self.shared.ssid.trim(),
+                "saved": list.iter().map(|s| s.ssid.as_str()).collect::<Vec<_>>(),
+                "builtin": self.builtin.iter().map(|(s, _)| *s).collect::<Vec<_>>(),
+            }),
+            "wifi.add" => {
+                let net = parse_network(req)?;
+                match list.iter().position(|s| s.ssid.trim() == net.ssid.trim()) {
+                    Some(i) => list[i].password = net.password,
+                    None if list.len() >= MAX_SAVED => bail!("已存滿 {MAX_SAVED} 組，先刪除一組"),
+                    None => list.push(net),
+                }
+                self.store.save(&list)?;
+                json!({"ok": true, "saved": list.iter().map(|s| s.ssid.as_str()).collect::<Vec<_>>()})
+            }
+            "wifi.remove" => {
+                let ssid = req["ssid"].as_str().unwrap_or("");
+                let before = list.len();
+                list.retain(|s| s.ssid.trim() != ssid.trim());
+                if list.len() == before {
+                    bail!("清單裡沒有 {ssid}");
+                }
+                self.store.save(&list)?;
+                json!({"ok": true, "saved": list.iter().map(|s| s.ssid.as_str()).collect::<Vec<_>>()})
+            }
+            "wifi.set" => {
+                let Some(arr) = req["networks"].as_array() else { bail!("缺少 networks") };
+                if arr.len() > MAX_SAVED {
+                    bail!("最多 {MAX_SAVED} 組");
+                }
+                let list = arr.iter().map(parse_network).collect::<Result<Vec<_>>>()?;
+                self.store.save(&list)?;
+                json!({"ok": true, "saved": list.iter().map(|s| s.ssid.as_str()).collect::<Vec<_>>()})
+            }
+            "wifi.scan" => {
+                // 掃描會短暫中斷連線上的收發，對話中不做
+                if !self.shared.standby.load(Relaxed) {
+                    bail!("對話中不能掃描，請稍後再試");
+                }
+                let aps = self.wifi.lock().unwrap().scan()?;
+                let mut aps: Vec<_> = aps.iter().map(|a| (a.ssid.to_string(), a.signal_strength, a.channel)).collect();
+                aps.sort_by_key(|a| std::cmp::Reverse(a.1));
+                aps.dedup_by(|a, b| a.0 == b.0);
+                json!({"ok": true, "aps": aps.iter().map(|(s, r, c)| json!({"ssid": s, "rssi": r, "channel": c})).collect::<Vec<_>>()})
+            }
+            // 新清單在開機時才生效：重新開機時會掃描並挑訊號最強的一組
+            "wifi.apply" | "reboot" => json!({"ok": true, "reboot": true}),
+            _ => bail!("不認得的指令 {cmd}"),
+        })
+    }
+}
+
+fn parse_network(v: &Value) -> Result<Saved> {
+    let ssid = v["ssid"].as_str().unwrap_or("");
+    let password = v["password"].as_str().unwrap_or("");
+    if ssid.is_empty() || ssid.len() > 32 {
+        bail!("SSID 長度要在 1 到 32 bytes");
+    }
+    if !password.is_empty() && !(8..=63).contains(&password.len()) {
+        bail!("密碼長度要在 8 到 63 bytes（開放網路留空）");
+    }
+    Ok(Saved { ssid: ssid.into(), password: password.into() })
+}
+
+fn reply(out: &mut &TcpStream, v: &Value) -> Result<()> {
+    let mut s = v.to_string();
+    s.push('\n');
+    out.write_all(s.as_bytes())?;
+    Ok(())
+}

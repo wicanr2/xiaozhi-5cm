@@ -36,28 +36,35 @@ R1 是第一個決策點：如果 Rust 版的最低 heap 比 C++ 版少太多，
 
 ## Wi-Fi 指令介面
 
-裝置在區網開一個 WebSocket 伺服器，用 JSON 指令管理設定。Bridge 已不在正式架構裡，所以指令直接送到裝置。
+裝置在區網開一個 TCP 伺服器，一行一個 JSON，用來管理 Wi-Fi 清單（`rust/src/ctl.rs`，2026-11-29 實作）。
 
-| 項目 | 設計 |
+| 項目 | 做法 |
 |---|---|
-| 位址 | `ws://<裝置 IP>/ctl`，另以 mDNS 廣播 `xiaoyou.local` |
-| 認證 | 連線後第一則必須是 `{"cmd":"auth","token":"..."}`，token 由 `device.env` 的 `CONTROL_TOKEN` 編進韌體；錯誤就斷線 |
-| 何時開 | 連上 Wi-Fi 後常駐，只占一個連線；對話中仍可用 |
+| 位址 | TCP 9001，mDNS 廣播 `liangliang.local`（`MDNS_HOSTNAME` 可改），服務 `_xz5cm-ctl._tcp` |
+| 認證 | 連線後第一行必須是 `{"cmd":"auth","token":"..."}`。token 是 `device.env` 的 `CONTROL_TOKEN`，編進韌體；錯了等 1 秒後回錯誤並斷線。空的就不啟動 |
+| 連線 | 同時只服務一個，每行上限 1 KB，閒置 120 秒斷線 |
+| 清單 | 存 NVS（namespace `xz_ctl`），最多三組。開機時 NVS 清單與 `device.env` 的清單一起當候選，挑訊號最強的連；SSID 相同時用 NVS 的密碼，所以 NVS 寫錯也還能連回 `device.env` 的網路 |
+| 套用 | `wifi.apply` 就是重新開機，開機時掃描並重新挑選 |
 
 指令：
 
-| 指令 | 範例 | 回應 |
-|---|---|---|
-| 列出 | `{"cmd":"wifi.list"}` | `{"ok":true,"networks":[{"ssid":" asus-1066f","rssi":-46,"connected":true}]}`，不回傳密碼 |
-| 設定整份清單 | `{"cmd":"wifi.set","networks":[{"ssid":"...","password":"..."}]}`，最多三組 | `{"ok":true}`，寫入 NVS |
-| 新增或更新一組 | `{"cmd":"wifi.add","ssid":"...","password":"..."}` | 超過三組時回錯誤 |
-| 刪除 | `{"cmd":"wifi.remove","ssid":"..."}` | `{"ok":true}` |
-| 掃描 | `{"cmd":"wifi.scan"}` | 附近 AP 與訊號 |
-| 套用 | `{"cmd":"wifi.apply"}` | 依新清單重新連線；連不上會退回原本的網路 |
-| 狀態 | `{"cmd":"status"}` | 版本、IP、目前 SSID、free heap、最低 heap |
-| 重開機 | `{"cmd":"reboot"}` | 回應後重開 |
+| 指令 | 回應 |
+|---|---|
+| `{"cmd":"status"}` | 版本、IP、目前 SSID、RSSI、free heap、最低 heap、開機秒數、是否待機 |
+| `{"cmd":"wifi.list"}` | `saved`（NVS）、`builtin`（device.env）、`connected`，不回傳密碼 |
+| `{"cmd":"wifi.add","ssid":"...","password":"..."}` | 新增或更新一組；滿三組時回錯誤 |
+| `{"cmd":"wifi.remove","ssid":"..."}` | 刪除一組 |
+| `{"cmd":"wifi.set","networks":[...]}` | 整份換掉，最多三組 |
+| `{"cmd":"wifi.scan"}` | 附近 AP 與訊號；對話中拒絕，避免中斷收發 |
+| `{"cmd":"wifi.apply"}`、`{"cmd":"reboot"}` | 回應後重新開機 |
 
-主機端提供 `tools/ctl.py`，例如 `tools/ctl.py wifi add WJYAndroidAP`，密碼從 `device.env` 讀，不出現在命令列歷史。
+主機端用 `tools/ctl.sh`（容器內執行 `tools/ctl.py`，`--network host`）。它自己送 mDNS 查詢解析 `.local`，容器裡不需要 avahi。`wifi add <SSID>` 的密碼先找 `device.env` 裡同名的 `WIFI_n`，找不到才提示輸入，不出現在命令列歷史。
+
+Wi-Fi 密碼在區網內不加密傳送，與原規劃的 `ws://` 相同。
+
+實作時遇到的問題：`TcpStream::try_clone()` 在 ESP-IDF 回 `ENOSYS`（os error 88），lwIP 的 VFS 沒有實作 `dup`。改成讀寫共用同一個 stream 的參考。
+
+記憶體：mDNS（espressif/mdns 1.15.1）與指令執行緒（5 KB stack）讓待機 free heap 少約 14 KB，對話中最低從 48.0 KB 降到 40.5 KB。
 
 ## 目錄
 
