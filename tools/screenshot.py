@@ -6,7 +6,7 @@
 全家福預設遮掉：左半邊 64x64 換成「全家福（不公開）」的框，這樣截圖才能放進公開的 repo。
 --keep-photo 保留原畫面，只給自己看，不要上傳。
 """
-import argparse, base64, sys, time
+import argparse, base64, json, sys, time
 from pathlib import Path
 
 sys.path.insert(0, "/repo/tools")
@@ -84,6 +84,7 @@ def main():
     ap.add_argument("--host", default=env.get("MDNS_HOSTNAME", "liangliang") + ".local")
     ap.add_argument("--keep-photo", action="store_true")
     ap.add_argument("--anim", metavar="主題", help="請亮亮畫一段動畫，把各格存成 anim-<主題>.gif（全螢幕動畫，不含全家福）")
+    ap.add_argument("--anim-file", metavar="JSON", help="播放存下來的動畫 JSON（不呼叫模型），存成 anim-<檔名>.gif")
     a = ap.parse_args()
     ip = ctl.mdns_resolve(a.host) if a.host.endswith(".local") else a.host
     c = ctl.Conn(ip, env["CONTROL_TOKEN"])
@@ -95,26 +96,31 @@ def main():
     def grab():
         return decode(c.call({"cmd": "screen.dump"})["fb"])
 
-    if a.anim:
+    if a.anim or a.anim_file:
         c.call({"cmd": "screen.show", "name": "standby"})
         time.sleep(0.5)
         base = grab().tobytes()
-        c.call({"cmd": "anim", "idea": a.anim})
+        if a.anim_file:
+            c.call({"cmd": "anim.play", "anim": json.load(open(a.anim_file, encoding="utf-8"))})
+        else:
+            c.call({"cmd": "anim", "idea": a.anim})
         # 等模型編排（約 10 到 20 秒），畫面離開待機就開始收集不同的格
         t_end = time.time() + 60
         while time.time() < t_end and grab().tobytes() == base:
             time.sleep(0.3)
-        frames, seen, t_end = [], set(), time.time() + 5
-        while time.time() < t_end:
+        # 模型一格一格寫、畫面一格一格出現，收完再完整播放：收集到連續 8 秒沒有新的一格為止
+        frames, seen, t_new, t_end = [], set(), time.time(), time.time() + 90
+        while time.time() < t_end and time.time() - t_new < 8:
             im = grab()
             k = im.tobytes()
             if k != base and k not in seen:
                 seen.add(k)
                 frames.append(im)
+                t_new = time.time()
         if not frames:
             sys.exit("沒有收到動畫")
         imgs = [render(f) for f in frames]
-        name = out / f"anim-{a.anim}.gif"
+        name = out / f"anim-{a.anim or Path(a.anim_file).stem}.gif"
         imgs[0].save(name, save_all=True, append_images=imgs[1:], duration=250, loop=0)
         print(f"{name.name}：{len(frames)} 格")
         return

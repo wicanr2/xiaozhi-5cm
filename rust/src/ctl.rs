@@ -34,7 +34,8 @@ use crate::{
 
 pub const PORT: u16 = 9001;
 const MAX_SAVED: usize = 3;
-const LINE_CAP: u64 = 1024;
+/// 一行指令的上限；anim.play 帶整段動畫 JSON（1 到 3 KB）
+const LINE_CAP: u64 = 4096;
 const NVS_NAMESPACE: &str = "xz_ctl";
 const NVS_KEY: &str = "wifi";
 const NVS_PROFILE_MODE: &str = "cloud_mem";
@@ -307,6 +308,13 @@ impl Ctl {
                 let idea = req["idea"].as_str().filter(|s| !s.is_empty()).map(str::to_string).unwrap_or_else(crate::anim::random_idea);
                 let _ = self.shared.net.send(tools::NetJob::Anim { idea, ui: self.ui.clone(), reply: None });
                 json!({"ok": true, "message": "已排入，約 10 秒後在螢幕播放"})
+            }
+            // 直接播放一段動畫 JSON（格式同模型輸出），不呼叫模型
+            "anim.play" => {
+                let a = crate::anim::parse_json(&req["anim"].to_string())?;
+                let out = json!({"ok": true, "title": a.title, "frames": a.frames.len()});
+                self.ui.play(a);
+                out
             }
             // 立刻做一次待機招呼（測試台詞）；對話中不做
             "greet" => {

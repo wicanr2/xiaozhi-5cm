@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1640 1158" width="1640" height="1158" role="img" aria-label="亮亮動態繪圖的通訊時序" font-family="Noto Sans TC, Noto Sans CJK TC, PingFang TC, Microsoft JhengHei, sans-serif">
+<title>亮亮動態繪圖的通訊時序</title>
+<desc>主人要求畫圖後，Realtime 模型呼叫 draw_animation，網路執行緒請 gpt-5.5 串流編排動畫，每收完一格就交給畫面執行緒畫在 OLED，收完後完整播放並回填結果。</desc>
+<defs><marker id="ae" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#111111"/></marker></defs>
+<rect width="1640" height="1158" fill="#ffffff"/>
+<rect x="20" y="150" width="1600" height="182" fill="#f7f7f2" stroke="#d8d6c8" stroke-width="1"/>
+<rect x="20" y="332" width="1600" height="366" fill="#ffffff" stroke="#d8d6c8" stroke-width="1"/>
+<rect x="20" y="698" width="1600" height="274" fill="#f7f7f2" stroke="#d8d6c8" stroke-width="1"/>
+<rect x="20" y="972" width="1600" height="136" fill="#ffffff" stroke="#d8d6c8" stroke-width="1"/>
+<line x1="110" y1="104" x2="110" y2="1128" stroke="#9a9890" stroke-width="1.6" stroke-dasharray="7 6"/>
+<rect x="2" y="30" width="216" height="74" rx="14" fill="#f6cfcf" stroke="#111111" stroke-width="2.4"/>
+<text x="110.0" y="55" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">主人</text>
+<line x1="330" y1="104" x2="330" y2="1128" stroke="#9a9890" stroke-width="1.6" stroke-dasharray="7 6"/>
+<rect x="222" y="30" width="216" height="74" rx="14" fill="#fbf5a6" stroke="#111111" stroke-width="2.4"/>
+<text x="330.0" y="55" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">主執行緒</text>
+<text x="330.0" y="75" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">對話流程</text>
+<line x1="560" y1="104" x2="560" y2="1128" stroke="#9a9890" stroke-width="1.6" stroke-dasharray="7 6"/>
+<rect x="452" y="30" width="216" height="74" rx="14" fill="#fbf5a6" stroke="#111111" stroke-width="2.4"/>
+<text x="560.0" y="55" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">網路執行緒</text>
+<text x="560.0" y="75" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">net・7 KB</text>
+<line x1="800" y1="104" x2="800" y2="1128" stroke="#9a9890" stroke-width="1.6" stroke-dasharray="7 6"/>
+<rect x="692" y="30" width="216" height="74" rx="14" fill="#d4efd0" stroke="#111111" stroke-width="2.4"/>
+<text x="800.0" y="55" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">畫面執行緒</text>
+<text x="800.0" y="75" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">ui・3.5 KB</text>
+<line x1="1030" y1="104" x2="1030" y2="1128" stroke="#9a9890" stroke-width="1.6" stroke-dasharray="7 6"/>
+<rect x="922" y="30" width="216" height="74" rx="14" fill="#bfe3e6" stroke="#111111" stroke-width="2.4"/>
+<text x="1030.0" y="55" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">OLED</text>
+<text x="1030.0" y="75" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">128×64 單色</text>
+<line x1="1260" y1="104" x2="1260" y2="1128" stroke="#9a9890" stroke-width="1.6" stroke-dasharray="7 6"/>
+<rect x="1152" y="30" width="216" height="74" rx="14" fill="#f6cfcf" stroke="#111111" stroke-width="2.4"/>
+<text x="1260.0" y="55" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">OpenAI Realtime</text>
+<text x="1260.0" y="75" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">gpt-realtime-2.1</text>
+<line x1="1500" y1="104" x2="1500" y2="1128" stroke="#9a9890" stroke-width="1.6" stroke-dasharray="7 6"/>
+<rect x="1392" y="30" width="216" height="74" rx="14" fill="#f6cfcf" stroke="#111111" stroke-width="2.4"/>
+<text x="1500.0" y="55" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">OpenAI Responses</text>
+<text x="1500.0" y="75" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">gpt-5.5</text>
+<text x="36" y="178" font-size="17" fill="#7a7830" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">1. 主人要求</text>
+<text x="36" y="360" font-size="17" fill="#7a7830" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">2. LLM 編排，邊收邊畫</text>
+<text x="36" y="726" font-size="17" fill="#7a7830" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">3. 收完，完整播放</text>
+<text x="36" y="1000" font-size="17" fill="#7a7830" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">4. 沒看到，再看一次</text>
+<line x1="110" y1="222.52" x2="1254" y2="222.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="685.0" y="214.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">1  「畫一隻跳舞的貓」（麥克風 → WebSocket）</text>
+<line x1="1260" y1="268.52" x2="336" y2="268.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="795.0" y="260.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">2  「我來畫，你看螢幕喔」+ function_call draw_animation {idea}</text>
+<line x1="330" y1="314.52" x2="554" y2="314.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="445.0" y="306.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">3  NetJob::Anim（主題、Ui）</text>
+<line x1="560" y1="404.52" x2="1494" y2="404.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="1030.0" y="396.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">4  POST /v1/responses：繪圖規則 + 主題 + JSON schema（strict），stream</text>
+<line x1="1500" y1="450.52" x2="566" y2="450.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="1030.0" y="442.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">5  output_text.delta：{"title":…,"ms":350,"loops":2,"frames":[["C 64 30 12 1",…],</text>
+<path d="M560 488.52 L620 488.52 L620 510.52 L564 510.52" fill="none" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="632" y="504.52" font-size="14" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">6  FrameScanner 找出寫完的一格 → 解析成圖形，裁切座標</text>
+<line x1="560" y1="542.52" x2="794" y2="542.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="680.0" y="534.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">7  第一格到了：Ui::play_live（約 7 秒）</text>
+<line x1="800" y1="588.52" x2="1024" y2="588.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="915.0" y="580.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">8  清空 1 KB 畫面緩衝，embedded-graphics 畫圖形，I2C 送出</text>
+<line x1="1500" y1="634.52" x2="566" y2="634.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="1030.0" y="626.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">9  下一格、再下一格……（實測約 1.8 秒一格）</text>
+<line x1="800" y1="680.52" x2="1024" y2="680.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="915.0" y="672.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">10  收到一格畫一格；還沒到就停在目前這格</text>
+<line x1="1500" y1="770.52" x2="566" y2="770.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="1030.0" y="762.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">11  response.completed（10 到 12 格，ESP32 上共約 25 秒）</text>
+<path d="M560 808.52 L620 808.52 L620 830.52 L564 830.52" fill="none" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="632" y="824.52" font-size="14" fill="#111111" text-anchor="start" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">12  完整 JSON 重新解析一次，存起來給重播</text>
+<line x1="800" y1="862.52" x2="1024" y2="862.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="915.0" y="854.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">13  用正常速度從頭播 loops 次，最多 30 秒</text>
+<line x1="560" y1="908.52" x2="1254" y2="908.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="910.0" y="900.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">14  function_call_output {ok, title, frames, seconds}</text>
+<line x1="1260" y1="954.52" x2="116" y2="954.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="685.0" y="946.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">15  「我畫好了，小貓在轉圈圈耶」（經播放執行緒）</text>
+<line x1="1260" y1="1044.52" x2="336" y2="1044.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="795.0" y="1036.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">16  function_call draw_animation {replay: true}</text>
+<line x1="330" y1="1090.52" x2="794" y2="1090.52" stroke="#111111" stroke-width="2" marker-end="url(#ae)"/>
+<text x="565.0" y="1082.52" font-size="14" fill="#111111" text-anchor="middle" font-weight="normal" stroke="#ffffff" stroke-width="5" paint-order="stroke" stroke-linejoin="round">17  上一段的 JSON 重新解析，Ui::play：不連網，立刻播</text>
+</svg>

@@ -125,11 +125,21 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
                         }
                     }
                 } else if name == "draw_animation" {
-                    let idea = serde_json::from_str::<serde_json::Value>(&arguments)
-                        .ok()
-                        .and_then(|a| a["idea"].as_str().map(str::to_string))
-                        .unwrap_or_else(crate::anim::random_idea);
-                    let _ = shared.net.send(tools::NetJob::Anim { idea, ui: ui.clone(), reply: Some((sender.clone(), call_id)) });
+                    let args = serde_json::from_str::<serde_json::Value>(&arguments).unwrap_or_default();
+                    let replay = args["replay"].as_bool() == Some(true);
+                    match crate::anim::last().filter(|_| replay) {
+                        // 重播上一段：不連網，立刻播放
+                        Some(a) => {
+                            let out = serde_json::json!({"ok": true, "replayed": a.title, "seconds": a.duration_ms().min(crate::ui::ANIM_MAX_MS) / 1000});
+                            info!("重播動畫「{}」", a.title);
+                            ui.play(a);
+                            tools::reply(&sender, &call_id, &out.to_string())?;
+                        }
+                        None => {
+                            let idea = args["idea"].as_str().map(str::to_string).unwrap_or_else(crate::anim::random_idea);
+                            let _ = shared.net.send(tools::NetJob::Anim { idea, ui: ui.clone(), reply: Some((sender.clone(), call_id)) });
+                        }
+                    }
                 } else if name == "memory" {
                     let _ = shared.net.send(tools::NetJob::Memory { sender: sender.clone(), call_id, arguments });
                 } else if name == "web_search" {
@@ -222,6 +232,10 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
             warn!("說話狀態逾時，回到聆聽");
             response_done = true;
             shared.last_play_ms.store(now_ms().wrapping_sub(PLAYBACK_IDLE_MS + 1), Relaxed);
+        }
+        // 網路執行緒還在做（畫動畫、清唱、查詢），等它回填，不算閒置
+        if tools::NET_BUSY.load(Relaxed) {
+            last_activity = now_ms();
         }
         if !shared.speaking.load(Relaxed) && !tool_pending && song.is_none() && now_ms().wrapping_sub(last_activity) > IDLE_END_MS {
             break EndReason::Idle;

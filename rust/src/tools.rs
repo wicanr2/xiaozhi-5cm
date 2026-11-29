@@ -54,9 +54,11 @@ pub fn definitions() -> serde_json::Value {
         {
             "type": "function",
             "name": "draw_animation",
-            "description": "在螢幕上畫一段小動畫。主人要你畫畫、變魔術、表演給他看，或聊到適合畫出來的東西時呼叫，idea 填要畫的主題（例如：跳舞的貓、下雨天）。畫圖要等約 10 秒，呼叫前先說一句「我來畫某某給你看，等我一下」。回傳時動畫已經在螢幕上播放，再用一句話說你畫了什麼",
-            "parameters": {"type": "object", "properties": {"idea": {"type": "string", "description": "要畫的主題"}},
-                           "required": ["idea"]}
+            "description": "在螢幕上畫一段小動畫。主人要你畫畫、變魔術、表演給他看，或聊到適合畫出來的東西時呼叫，idea 填要畫的主題（例如：跳舞的貓、下雨天）。畫面會一格一格畫出來，畫完約要 20 到 30 秒，呼叫前先說一句「我來畫某某給你看，你看螢幕喔」。回傳時已經畫完、正在完整播放，再用一句話說你畫了什麼。主人說沒看到、想再看一次時，replay 設 true，會立刻重播上一段，不用等",
+            "parameters": {"type": "object", "properties": {
+                "idea": {"type": "string", "description": "要畫的主題"},
+                "replay": {"type": "boolean", "description": "true＝重播上一段動畫"}
+            }, "required": ["idea"]}
         },
         {
             "type": "function",
@@ -223,13 +225,10 @@ pub fn spawn_net_worker(jobs: Receiver<NetJob>) -> Result<()> {
                 NetJob::Anim { idea, ui, reply: to } => {
                     log_heap("動畫前");
                     let t0 = std::time::Instant::now();
-                    let out = match crate::anim::generate(&idea) {
+                    let out = match crate::anim::generate(&idea, &ui) {
                         Ok(a) => {
-                            let prims: usize = a.frames.iter().map(Vec::len).sum();
-                            info!("動畫「{}」（{idea}）{} 格 {prims} 個圖形，{} ms", a.title, a.frames.len(), t0.elapsed().as_millis());
-                            let out = serde_json::json!({"ok": true, "title": a.title, "seconds": a.duration_ms().min(15_000) / 1000}).to_string();
-                            ui.play(a);
-                            out
+                            info!("動畫「{}」（{idea}）{} 格 {} 個圖形，{} ms", a.title, a.frames, a.prims, t0.elapsed().as_millis());
+                            serde_json::json!({"ok": true, "title": a.title, "frames": a.frames, "seconds": a.seconds}).to_string()
                         }
                         Err(e) => {
                             warn!("動畫失敗：{e:?}");

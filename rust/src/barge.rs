@@ -14,7 +14,8 @@ const QUIET_TRIG_DB: f32 = 15.0;
 /// 至少這麼大聲（dB；int16 滿刻度均方約 90）
 const ABS_MIN_DB: f32 = 47.0;
 /// 連續幾格安靜格（每格 60 ms）都有聲才算
-const RUN: u8 = 2;
+/// 3 格（180 ms）：2 格時曾被房間裡短促的聲音觸發，敲擊聲每下只有 20 到 40 ms
+const RUN: u8 = 3;
 /// 喇叭能量低於這個值（約 -50 dBFS）當作沒在出聲
 const REF_QUIET_DB: f32 = 40.0;
 /// 印出量測值（調門檻用）

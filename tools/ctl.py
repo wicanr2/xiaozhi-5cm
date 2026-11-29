@@ -12,6 +12,7 @@
   anim [主題]            請模型畫一段動畫在螢幕播放（不給主題就隨機）
   schedule [招呼分鐘] [動畫分鐘] [開始小時] [結束小時]
                          招呼與待機動畫的間隔（0 = 關閉）與時段，例：schedule 20 30 8 22；不給參數就顯示目前設定
+  anim-file <檔案.json>   直接播放一段動畫 JSON（格式同模型輸出，見 README「動態繪圖」）
   greet                  立刻做一次待機招呼（測試台詞），對話中不做
   profile refresh        立刻重新讀雲端個性與記憶（手機改了試算表之後）
   profile on|off         開關雲端記憶（存在裝置上，重開機也記得；下一次對話生效）
@@ -119,6 +120,8 @@ def main():
     elif words[:1] == ["schedule"] and all(w.isdigit() for w in words[1:]) and len(words) <= 5:
         keys = ["greet_minutes", "anim_minutes", "start", "end"]
         req = {"cmd": "schedule", **{k: int(v) for k, v in zip(keys, words[1:])}}
+    elif words[:1] == ["anim-file"] and len(words) == 2:
+        req = {"cmd": "anim.play", "anim": json.load(open(words[1], encoding="utf-8"))}
     elif words == ["greet"]:
         req = {"cmd": "greet"}
     elif words == ["profile", "refresh"]:

@@ -1,4 +1,5 @@
-"""產生 Rust 版的兩張圖：模組與資訊流（docs/img/rust-architecture.svg）、一輪對話的通訊時序（docs/img/rust-conversation.svg）。
+"""產生 Rust 版的三張圖：模組與資訊流（docs/img/rust-architecture.svg）、一輪對話的通訊時序（docs/img/rust-conversation.svg）、
+動態繪圖的通訊時序（docs/img/rust-drawing.svg）。
 
 用法（容器內，只用標準函式庫）: gen_rust_diagrams.py <輸出目錄>
 版面座標寫死在本檔；改模組或連線時改這裡再重新產生。
@@ -268,15 +269,20 @@ def conversation():
             (S, RS, "Apps Script 讀個性與記憶（約 9 秒），內容有變才寫進 flash"),
         ]),
     ]
+    return sequence(lanes, X, phases, 2040, "亮亮一輪對話的通訊時序",
+                    "從喚醒詞觸發、連上 OpenAI Realtime、一問一答、網路查詢、唱歌到結束對話，"
+                    "各執行緒與雲端服務之間傳遞的訊息與順序。")
+
+
+def sequence(lanes, X, phases, W, title, desc):
+    """時序圖：上方一排泳道，依階段由上往下畫訊息箭頭；同一泳道的訊息畫成回到自己的折線"""
     STEP, HEAD = 46, 44
     n_steps = sum(len(s) for _, s in phases)
-    W = 2040
     H = 150 + len(phases) * HEAD + n_steps * STEP + 50
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" '
-           f'aria-label="亮亮一輪對話的通訊時序" font-family="{FONT}">',
-           "<title>亮亮一輪對話的通訊時序</title>",
-           "<desc>從喚醒詞觸發、連上 OpenAI Realtime、一問一答、網路查詢、唱歌到結束對話，"
-           "各執行緒與雲端服務之間傳遞的訊息與順序。</desc>",
+           f'aria-label="{esc(title)}" font-family="{FONT}">',
+           f"<title>{esc(title)}</title>",
+           f"<desc>{esc(desc)}</desc>",
            markers(), f'<rect width="{W}" height="{H}" fill="#ffffff"/>']
     # 階段底色先畫，生命線畫在上面
     y = 150
@@ -316,11 +322,58 @@ def conversation():
     return "\n".join(out)
 
 
+
+
+def drawing():
+    lanes = [
+        ("主人", "", "pink"),
+        ("主執行緒", "對話流程", "yellow"),
+        ("網路執行緒", "net・7 KB", "yellow"),
+        ("畫面執行緒", "ui・3.5 KB", "green"),
+        ("OLED", "128×64 單色", "teal"),
+        ("OpenAI Realtime", "gpt-realtime-2.1", "pink"),
+        ("OpenAI Responses", "gpt-5.5", "pink"),
+    ]
+    X = [110, 330, 560, 800, 1030, 1260, 1500]
+    P, MAIN, S, UI, OLED, RT, RS = range(7)
+    phases = [
+        ("主人要求", [
+            (P, RT, "「畫一隻跳舞的貓」（麥克風 → WebSocket）"),
+            (RT, MAIN, "「我來畫，你看螢幕喔」+ function_call draw_animation {idea}"),
+            (MAIN, S, "NetJob::Anim（主題、Ui）"),
+        ]),
+        ("LLM 編排，邊收邊畫", [
+            (S, RS, "POST /v1/responses：繪圖規則 + 主題 + JSON schema（strict），stream"),
+            (RS, S, "output_text.delta：{\"title\":…,\"ms\":350,\"loops\":2,\"frames\":[[\"C 64 30 12 1\",…],"),
+            (S, S, "FrameScanner 找出寫完的一格 → 解析成圖形，裁切座標"),
+            (S, UI, "第一格到了：Ui::play_live（約 7 秒）"),
+            (UI, OLED, "清空 1 KB 畫面緩衝，embedded-graphics 畫圖形，I2C 送出"),
+            (RS, S, "下一格、再下一格……（實測約 1.8 秒一格）"),
+            (UI, OLED, "收到一格畫一格；還沒到就停在目前這格"),
+        ]),
+        ("收完，完整播放", [
+            (RS, S, "response.completed（10 到 12 格，ESP32 上共約 25 秒）"),
+            (S, S, "完整 JSON 重新解析一次，存起來給重播"),
+            (UI, OLED, "用正常速度從頭播 loops 次，最多 30 秒"),
+            (S, RT, "function_call_output {ok, title, frames, seconds}"),
+            (RT, P, "「我畫好了，小貓在轉圈圈耶」（經播放執行緒）"),
+        ]),
+        ("沒看到，再看一次", [
+            (RT, MAIN, "function_call draw_animation {replay: true}"),
+            (MAIN, UI, "上一段的 JSON 重新解析，Ui::play：不連網，立刻播"),
+        ]),
+    ]
+    return sequence(lanes, X, phases, 1640, "亮亮動態繪圖的通訊時序",
+                    "主人要求畫圖後，Realtime 模型呼叫 draw_animation，網路執行緒請 gpt-5.5 串流編排動畫，"
+                    "每收完一格就交給畫面執行緒畫在 OLED，收完後完整播放並回填結果。")
+
+
 def main():
     out = Path(sys.argv[1])
     (out / "rust-architecture.svg").write_text(architecture(), encoding="utf-8")
     (out / "rust-conversation.svg").write_text(conversation(), encoding="utf-8")
-    print("rust-architecture.svg、rust-conversation.svg")
+    (out / "rust-drawing.svg").write_text(drawing(), encoding="utf-8")
+    print("rust-architecture.svg、rust-conversation.svg、rust-drawing.svg")
 
 
 main()

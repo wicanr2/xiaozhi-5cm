@@ -21,17 +21,19 @@ use embedded_graphics::{
 };
 
 use crate::{
-    anim::{Anim, Prim},
+    anim::{Anim, LiveRef, Prim},
     display::Display,
 };
 
 /// 畫面執行緒 stack：播動畫時（embedded-graphics 畫圓、三角形、文字）實測最少剩約 1 KB／3 KB，加到 3.5 KB
-/// 一段動畫最多播這麼久，避免蓋住狀態畫面太久
-const ANIM_MAX_MS: u32 = 15_000;
+/// 收完後完整播放最多這麼久，避免蓋住狀態畫面太久
+pub const ANIM_MAX_MS: u32 = 30_000;
+/// 邊收邊畫最多等這麼久（模型寫一段約 15 到 30 秒）
+const LIVE_MAX_MS: u32 = 60_000;
 
 enum Msg {
     Show(Screen),
-    Play(Box<Anim>),
+    Play(LiveRef),
 }
 
 /// 太陽圖示 32x32 與全家福 64x64（build.sh 產生；全家福沒有時是空的）
@@ -128,7 +130,12 @@ impl Ui {
 
     /// 播放全螢幕動畫，播完回到最新的狀態畫面
     pub fn play(&self, anim: Anim) {
-        let _ = self.tx.send(Msg::Play(Box::new(anim)));
+        let _ = self.tx.send(Msg::Play(crate::anim::finished(anim)));
+    }
+
+    /// 播放還在接收的動畫（anim::generate 收到第一格時呼叫）
+    pub fn play_live(&self, live: LiveRef) {
+        let _ = self.tx.send(Msg::Play(live));
     }
 }
 
@@ -196,38 +203,98 @@ fn draw(d: &mut Display, screen: Screen, frame: usize) {
     }
 }
 
-/// 播放動畫；期間收到的畫面切換只記下最後一個，播完回傳。再收到新動畫就改播新的
-fn play(d: &mut Display, first: Box<Anim>, rx: &Receiver<Msg>) -> Option<Screen> {
+enum Wait {
+    Timeout,
+    NewAnim(LiveRef),
+    Closed,
+}
+
+/// 等 ms 毫秒；期間的畫面切換記在 latest，收到新動畫就提早回傳
+fn wait(rx: &Receiver<Msg>, ms: u32, latest: &mut Option<Screen>) -> Wait {
+    let deadline = crate::now_ms().wrapping_add(ms);
+    loop {
+        let left = deadline.wrapping_sub(crate::now_ms()) as i32;
+        if left <= 0 {
+            return Wait::Timeout;
+        }
+        match rx.recv_timeout(Duration::from_millis(left as u64)) {
+            Ok(Msg::Show(s)) => *latest = Some(s),
+            Ok(Msg::Play(n)) => return Wait::NewAnim(n),
+            Err(RecvTimeoutError::Timeout) => return Wait::Timeout,
+            Err(RecvTimeoutError::Disconnected) => return Wait::Closed,
+        }
+    }
+}
+
+/// 畫第 i 格，回傳每格毫秒；還沒有這一格回傳 None
+fn draw_frame_at(d: &mut Display, live: &LiveRef, i: usize) -> Option<u32> {
+    let l = live.lock().ok()?;
+    let f = l.anim.frames.get(i)?;
+    draw_anim_frame(d, &l.anim, f);
+    Some(l.anim.frame_ms)
+}
+
+/// 播放動畫，播完回傳期間收到的最後一個狀態畫面。
+/// 還在收（done=false）：一格一格照收到的速度畫，等不到下一格就停在目前這格；
+/// 收完：用正常速度從頭播 loops 次（最多 ANIM_MAX_MS）。播放中收到新動畫就改播新的
+fn play(d: &mut Display, first: LiveRef, rx: &Receiver<Msg>) -> Option<Screen> {
     let mut latest = None;
     let mut cur = first;
     'anim: loop {
-        let total = cur.duration_ms().min(ANIM_MAX_MS);
         let t0 = crate::now_ms();
         let mut i = 0usize;
-        while crate::now_ms().wrapping_sub(t0) < total {
-            draw_anim_frame(d, &cur, &cur.frames[i % cur.frames.len()]);
-            if i == 0 {
+        let mut logged = false;
+        // 邊收邊畫
+        while !cur.lock().map(|l| l.done).unwrap_or(true) || i < cur.lock().map(|l| l.anim.frames.len()).unwrap_or(0) {
+            if cur.lock().map(|l| l.done).unwrap_or(true) && i == 0 {
+                break; // 一開始就收完了（重播）：直接正常播放
+            }
+            if crate::now_ms().wrapping_sub(t0) > LIVE_MAX_MS {
+                break;
+            }
+            let ms = match draw_frame_at(d, &cur, i) {
+                Some(ms) => {
+                    i += 1;
+                    ms
+                }
+                None => 100,
+            };
+            match wait(rx, ms, &mut latest) {
+                Wait::Timeout => {}
+                Wait::NewAnim(n) => {
+                    cur = n;
+                    continue 'anim;
+                }
+                Wait::Closed => return latest,
+            }
+        }
+        // 完整播放
+        let (n, total) = match cur.lock() {
+            Ok(l) => (l.anim.frames.len(), l.anim.duration_ms().min(ANIM_MAX_MS)),
+            Err(_) => return latest,
+        };
+        if n == 0 {
+            return latest;
+        }
+        let t1 = crate::now_ms();
+        let mut k = 0usize;
+        while crate::now_ms().wrapping_sub(t1) < total {
+            let Some(ms) = draw_frame_at(d, &cur, k % n) else { return latest };
+            if !logged {
+                logged = true;
                 // SAFETY: 查詢目前 task 的 stack 剩餘最小值（bytes）
-                log::info!("動畫「{}」{} 格，[stack] 畫面執行緒剩餘最少 {} bytes", cur.title, cur.frames.len(), unsafe {
+                log::info!("動畫 {n} 格，邊收邊畫 {i} 格，完整播放 {total} ms，[stack] 畫面執行緒剩餘最少 {} bytes", unsafe {
                     esp_idf_svc::sys::uxTaskGetStackHighWaterMark(core::ptr::null_mut())
                 });
             }
-            i += 1;
-            let deadline = crate::now_ms().wrapping_add(cur.frame_ms);
-            loop {
-                let left = deadline.wrapping_sub(crate::now_ms()) as i32;
-                if left <= 0 {
-                    break;
+            k += 1;
+            match wait(rx, ms, &mut latest) {
+                Wait::Timeout => {}
+                Wait::NewAnim(nw) => {
+                    cur = nw;
+                    continue 'anim;
                 }
-                match rx.recv_timeout(Duration::from_millis(left as u64)) {
-                    Ok(Msg::Show(s)) => latest = Some(s),
-                    Ok(Msg::Play(n)) => {
-                        cur = n;
-                        continue 'anim;
-                    }
-                    Err(RecvTimeoutError::Timeout) => break,
-                    Err(RecvTimeoutError::Disconnected) => return latest,
-                }
+                Wait::Closed => return latest,
             }
         }
         return latest;
