@@ -35,7 +35,7 @@ pub fn definition() -> Value {
     json!({
         "type": "function",
         "name": "quad_control",
-        "description": "控制四足機器人。主人要它走路、轉彎、跳舞、打招呼、停下來，或問它在做什麼時呼叫。動作排隊執行，回傳時才剛開始做，不會等做完；要它停就用 stop",
+        "description": "控制四足機器人。主人要它走路、轉彎、跳舞、打招呼、停下來，或問它在做什麼時，立刻呼叫，呼叫前不要先說話，回傳後再用一句話回覆。動作排隊執行，回傳時才剛開始做，不會等做完；要它停就用 stop",
         "parameters": {
             "type": "object",
             "properties": {
