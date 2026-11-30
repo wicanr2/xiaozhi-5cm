@@ -9,13 +9,17 @@ use std::sync::{atomic::Ordering::Relaxed, mpsc::Receiver, Arc};
 use anyhow::Result;
 use log::warn;
 
-use crate::{audio, g711, now_ms, realtime::AudioChunk, Shared};
+use crate::{
+    audio, g711, now_ms,
+    realtime::{AudioChunk, AudioRx},
+    Shared,
+};
 
 pub enum Job {
     /// 本機提示音（24 kHz 16-bit little-endian PCM）
     Clip(&'static [u8]),
     /// 一次對話的下行語音，連線關閉時 channel 跟著關閉
-    Stream(Receiver<AudioChunk>),
+    Stream(AudioRx),
 }
 
 pub fn spawn(jobs: Receiver<Job>, shared: Arc<Shared>) -> Result<()> {
@@ -26,7 +30,7 @@ pub fn spawn(jobs: Receiver<Job>, shared: Arc<Shared>) -> Result<()> {
             match job {
                 Job::Clip(clip) => audio::play_clip(clip),
                 Job::Stream(rx) => {
-                    while let Ok(chunk) = rx.recv() {
+                    while let Some(chunk) = rx.recv() {
                         let res = match &chunk {
                             AudioChunk::Pcm24(samples) => audio::write(samples),
                             AudioChunk::Ulaw(ulaw) => {

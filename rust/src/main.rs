@@ -17,6 +17,7 @@
 
 mod anim;
 mod audio;
+mod audioq;
 mod barge;
 mod ctl;
 mod config {
@@ -43,7 +44,7 @@ mod wifi;
 use std::{
     sync::{
         atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::Relaxed},
-        mpsc::{channel, sync_channel, Sender},
+        mpsc::{channel, Sender},
         Arc, Mutex,
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -342,7 +343,7 @@ fn idle_greeting(shared: &Arc<Shared>, ui: &Ui, next: &mut usize) {
     std::thread::sleep(Duration::from_millis(150));
     ui.show(Screen::Speaking);
     audio::enable_pa(true);
-    let (audio_tx, audio_rx) = sync_channel(6);
+    let (audio_tx, audio_rx) = audioq::bounded(6);
     let (done_tx, done_rx) = channel();
     let _ = shared.player.send(player::Job::Stream(audio_rx));
     let _ = shared.net.send(tools::NetJob::Say { line: line.to_string(), audio: audio_tx, done: done_tx });

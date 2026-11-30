@@ -41,6 +41,21 @@
 | 項目 | 結果 |
 |---|---|
 | `quad.rs` 主機單元測試（假的四足機器人伺服器） | 3 項通過：轉換規則、來回、token 錯誤與連不上 |
-| 實機 | 未測。需要亮亮接上主機燒錄，兩台連上同一個手機熱點 |
+| 實機，使用者說話 | 往前走、往前走十步（模型自己拆成 6 步加 4 步）、停下來、回原位都轉達成功；來回 181 到 1175 ms |
+| 實機，筆電喇叭播合成語音（4quad_robot `tools/scripts/e2e_relay.py`） | 4 句都轉達成功；從說完到呼叫工具 4.2 到 7.2 秒，模型都是先說一句話才呼叫 |
 
-實機驗收要記錄：從主人說完到四足機器人開始動的時間、對話中最低 free heap 與加入前比較。
+對話中最低 free heap 為 24 到 25 KB（`esp_get_minimum_free_heap_size`，開機以來的最低值）。還沒有在同一次開機裡比較加入 quad_control 前後的差異。
+
+## 語音佇列卡死（2026-11-30）
+
+第一次跑端對端測試時，亮亮在說話中停住，task watchdog 每 5 秒觸發一次（`IDLE (CPU 0)` 沒餵狗，執行中的是 `websocket_task`）。`riscv32-esp-elf-addr2line` 解出當時停在：
+
+```
+std::sync::mpmc::utils::Backoff::spin_light
+std::sync::mpmc::array::Channel<AudioChunk>::start_send
+std::sync::mpmc::array::Channel<AudioChunk>::try_send
+```
+
+std 的有界 channel（`sync_channel`）在送出端搶到位置、接收端還沒標記空出時，`try_send` 會原地空轉等待，不讓出 CPU。C3 只有一顆核心，WebSocket task 的優先權比播放執行緒高。推測播放執行緒停在「取走資料、還沒標記空位」的那一步時，WebSocket task 開始空轉，播放執行緒再也輪不到，兩邊卡死。這段推論來自 backtrace 與 std 原始碼的位置，沒有直接觀察到兩條 task 的交錯。
+
+修正：`rust/src/audioq.rs` 改用 Mutex 加 Condvar 的有界佇列，送出端只做上鎖、放入、通知，不會空轉，也不會阻塞（仍然避免替 C task 建立 std 的 `Thread` 物件，見 docs/05「記憶體洩漏」）。對話語音、清唱、招呼台詞三處都改用它。主機單元測試 4 項通過；修正後跑完一次 4 句的端對端測試與一次 34 秒的對話，沒有再觸發 watchdog。

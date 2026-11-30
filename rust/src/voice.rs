@@ -4,7 +4,7 @@
 //! 串流時一個 SSE 事件可長達 39 KB（base64 語音），所以不按行讀：直接在位元組流裡找 `"data":"`，
 //! 找到後交給 AudioStream 邊收邊解碼，送進播放佇列。
 
-use std::{sync::mpsc::SyncSender, time::Duration};
+use std::time::Duration;
 
 use anyhow::{bail, Result};
 use esp_idf_svc::{
@@ -17,7 +17,7 @@ use esp_idf_svc::{
 
 use crate::{
     config,
-    realtime::{AudioChunk, AudioStream},
+    realtime::{AudioStream, AudioTx},
 };
 
 /// 語音資料的 JSON 鍵；SSE 的 `data: ` 前綴沒有引號，不會誤判
@@ -39,7 +39,7 @@ pub fn say_prompt(line: &str) -> String {
 }
 
 /// 呼叫 gpt-audio 串流，語音送進 audio_tx。回傳收到的語音秒數。
-pub fn stream(system: &str, user: &str, audio_tx: &SyncSender<AudioChunk>) -> Result<f32> {
+pub fn stream(system: &str, user: &str, audio_tx: &AudioTx) -> Result<f32> {
     let mut conn = EspHttpConnection::new(&Configuration {
         crt_bundle_attach: Some(sys::esp_crt_bundle_attach),
         timeout: Some(Duration::from_secs(60)),

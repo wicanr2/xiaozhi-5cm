@@ -9,7 +9,7 @@
 use std::{
     borrow::Cow,
     sync::{
-        mpsc::{channel, sync_channel, Receiver, Sender, SyncSender, TrySendError},
+        mpsc::{channel, Receiver, Sender},
         Arc, Mutex,
     },
     time::Duration,
@@ -140,7 +140,7 @@ impl AudioStream {
     }
 
     /// 收 base64；遇到結尾引號就送出剩下的並停止，回傳用掉的 bytes 數（含引號）
-    pub(crate) fn feed(&mut self, data: &[u8], audio_tx: &SyncSender<AudioChunk>) -> Option<usize> {
+    pub(crate) fn feed(&mut self, data: &[u8], audio_tx: &AudioTx) -> Option<usize> {
         if self.ended {
             return None;
         }
@@ -164,14 +164,14 @@ impl AudioStream {
         None
     }
 
-    pub(crate) fn finish(&mut self, audio_tx: &SyncSender<AudioChunk>) {
+    pub(crate) fn finish(&mut self, audio_tx: &AudioTx) {
         if !self.ended {
             self.flush(audio_tx);
         }
         self.ended = false;
     }
 
-    fn flush(&mut self, audio_tx: &SyncSender<AudioChunk>) {
+    fn flush(&mut self, audio_tx: &AudioTx) {
         if self.b64.is_empty() {
             return;
         }
@@ -201,6 +201,10 @@ struct RxState {
     audio: AudioStream,
     in_audio: bool,
 }
+
+/// 下行語音佇列的送出端與接收端（audioq.rs，不用 std mpsc 的原因見該檔）
+pub type AudioTx = crate::audioq::Tx<AudioChunk>;
+pub type AudioRx = crate::audioq::Rx<AudioChunk>;
 
 /// 播放執行緒收到的語音
 pub enum AudioChunk {
@@ -246,15 +250,15 @@ pub struct Realtime {
     pub sender: RtSender,
     pub events: Receiver<Event>,
     /// μ-law 8 kHz 語音，交給播放執行緒
-    pub audio: Option<Receiver<AudioChunk>>,
+    pub audio: Option<AudioRx>,
     /// 同一條語音佇列的送出端：gpt-audio 清唱接在對話語音後面播放（播放執行緒對話中只讀這一條）
-    pub audio_tx: SyncSender<AudioChunk>,
+    pub audio_tx: AudioTx,
 }
 
 impl Realtime {
     pub fn connect(api_key: &str, model: &str) -> Result<Self> {
         let (tx, rx) = channel::<Event>();
-        let (audio_tx, audio_rx) = sync_channel::<AudioChunk>(AUDIO_SLOTS);
+        let (audio_tx, audio_rx) = crate::audioq::bounded::<AudioChunk>(AUDIO_SLOTS);
         let url = format!("wss://api.openai.com/v1/realtime?model={model}");
         let headers = format!("Authorization: Bearer {api_key}\r\n");
         let config = EspWebSocketClientConfig {
@@ -287,15 +291,15 @@ impl Realtime {
 /// 不用會阻塞的 `send`：阻塞時 std 會替這條 C 建立的 task 建立 `Thread` 物件，
 /// task 在連線關閉時刪除，這份物件（約 270 bytes）不會釋放，每次對話累積一次。
 /// `try_send` 加 sleep 只用到 FreeRTOS 的 vTaskDelay。
-pub(crate) fn send_audio(audio_tx: &SyncSender<AudioChunk>, mut chunk: AudioChunk) {
+pub(crate) fn send_audio(audio_tx: &AudioTx, mut chunk: AudioChunk) {
     loop {
         match audio_tx.try_send(chunk) {
             Ok(()) => return,
-            Err(TrySendError::Full(c)) => {
+            Err(crate::audioq::TrySendError::Full(c)) => {
                 chunk = c;
                 std::thread::sleep(Duration::from_millis(10));
             }
-            Err(TrySendError::Disconnected(_)) => return,
+            Err(crate::audioq::TrySendError::Disconnected) => return,
         }
     }
 }
@@ -304,7 +308,7 @@ fn handle_ws_event(
     ev: &Result<esp_idf_svc::ws::client::WebSocketEvent<'_>, esp_idf_svc::io::EspIOError>,
     st: &mut RxState,
     tx: &Sender<Event>,
-    audio_tx: &SyncSender<AudioChunk>,
+    audio_tx: &AudioTx,
 ) {
     let ev = match ev {
         Ok(ev) => ev,

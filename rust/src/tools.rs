@@ -2,7 +2,7 @@
 
 use std::sync::{
     atomic::Ordering::Relaxed,
-    mpsc::{Receiver, Sender, SyncSender},
+    mpsc::{Receiver, Sender},
 };
 
 use anyhow::Result;
@@ -11,7 +11,7 @@ use log::{info, warn};
 
 use crate::{
     audio, config, music,
-    realtime::{log_heap, AudioChunk, RtSender},
+    realtime::{log_heap, AudioTx, RtSender},
     profile, voice, web, Shared,
 };
 
@@ -140,9 +140,9 @@ pub enum NetJob {
     /// 網路查詢，查完回填工具結果
     Search { sender: RtSender, call_id: String, arguments: String },
     /// gpt-audio 清唱，語音接在對話語音佇列後面，唱完回填工具結果
-    Sing { sender: RtSender, call_id: String, arguments: String, audio: SyncSender<AudioChunk> },
+    Sing { sender: RtSender, call_id: String, arguments: String, audio: AudioTx },
     /// 待機招呼：gpt-audio 念一句台詞；done 回報有沒有收到語音
-    Say { line: String, audio: SyncSender<AudioChunk>, done: Sender<bool> },
+    Say { line: String, audio: AudioTx, done: Sender<bool> },
     /// 待機時從雲端讀個性與記憶，存進 flash 快取
     RefreshProfile,
     /// memory 工具：轉給雲端，結果回填
