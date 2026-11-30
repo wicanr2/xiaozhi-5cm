@@ -141,7 +141,7 @@ impl Ctl {
         let mut authed = false;
         loop {
             line.clear();
-            // 單行上限 1 KB，避免對方送超長資料吃光記憶體
+            // 單行上限 LINE_CAP（4 KB，容得下一段動畫 JSON），避免對方送超長資料吃光記憶體
             if (&mut reader).take(LINE_CAP).read_line(&mut line)? == 0 {
                 return Ok(());
             }

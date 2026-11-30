@@ -28,7 +28,7 @@
 
 金鑰和 Wi-Fi 帳密在編譯時從 `device.env` 寫進韌體。裝置開機後只需要 Wi-Fi，USB 只在燒錄和看 log 時用到，平常可以改用充電頭或行動電源供電。
 
-韌體分成幾條執行緒，都在開機時建立。Rust std 在 ESP-IDF 上每條執行緒結束後會留下約 200 bytes，所以對話中不建立新執行緒：
+韌體分成幾條執行緒，都在開機時建立。Rust std 在 ESP-IDF 上每條執行緒結束後會留下約 176 bytes，所以對話中不建立新執行緒：
 
 | 執行緒 | 工作 |
 |---|---|
@@ -36,7 +36,8 @@
 | 麥克風 | 每 60 ms 讀一次。待機時做喚醒詞偵測，對話聆聽中上傳語音 |
 | 播放 | 把提示音、下行語音與清唱寫進 I2S |
 | 畫面 | 切換畫面，聆聽與說話時每 220 ms 換一張動畫 |
-| 網路 | 網路查詢（Responses API）與 gpt-audio（清唱、招呼台詞），結果回填給 Realtime |
+| 網路 | 網路查詢（Responses API）、gpt-audio（清唱、招呼台詞）、動畫編排與雲端記憶讀寫，結果回填給 Realtime |
+| 按鍵 | 偵測 BOOT 鍵，按一下開始對話 |
 | Wi-Fi 指令介面 | TCP 9001，一次服務一個連線 |
 | 錄音埠 | TCP 9000，筆電連上時串流 16 kHz PCM；`RECORD_PORT=1` 才建立 |
 
@@ -119,6 +120,8 @@ rust/build.sh                                  # 產出 rust/target/xiaoyou-merg
 firmware/flash.sh rust/target/xiaoyou-merged.bin
 ```
 
+合併映像是完整的 4 MB，NVS 與 assets 分區都是空白，燒錄後裝置上存的設定會清掉：用指令介面加的 Wi-Fi、`schedule`、`profile on/off`，以及雲端記憶的快取。編進韌體的 `device.env` 設定不受影響，雲端記憶開機時會重新讀回。
+
 ### 5. 對話
 
 開機時會播歡迎音，接著連 Wi-Fi，畫面出現全家福就是待機了。開機後前 3 秒喚醒詞還在暖機，不會觸發。
@@ -128,7 +131,8 @@ firmware/flash.sh rust/target/xiaoyou-merged.bin
 看序列埠 log（不重置裝置）：
 
 ```bash
-docker run --rm -it --device /dev/ttyACM0 --group-add dialout --user $(id -u):$(id -g) \
+docker run --rm -it --name xz5cm-serial --device /dev/ttyACM0 --group-add dialout --user $(id -u):$(id -g) \
+  --memory 256m --cpus 1 --pids-limit 32 --log-opt max-size=10m --log-opt max-file=3 \
   -v "$PWD/tools/scripts":/s:ro xz5cm-esptool:5.7.0 python -I /s/serial_monitor.py /dev/ttyACM0 3600
 ```
 
@@ -169,7 +173,7 @@ tools/ctl.sh profile refresh         # 手機改了試算表（個性或記憶�
 
 截圖由裝置的畫面緩衝直接讀回：指令介面的 `screen.dump` 傳回最後一次送上螢幕的 1 KB 點陣，`tools/screenshot.sh <輸出目錄>` 依序切換各畫面、存成 PNG 與 GIF，再切回待機。全家福預設遮掉，加 `--keep-photo` 才保留，那種截圖不要上傳。
 
-中文字型是 [Fusion Pixel Font](https://github.com/TakWolf/fusion-pixel-font) 12px 等寬台灣字形。`tools/scripts/make_oled_ui.py` 在編譯時只把 `rust/src/ui.rs` 字串裡用到的字轉成點陣，連同動畫一起放進韌體，字形表約 3.6 KB。
+中文字型是 [Fusion Pixel Font](https://github.com/TakWolf/fusion-pixel-font) 12px 等寬台灣字形。`tools/scripts/make_oled_ui.py` 在編譯時只把 `rust/src/ui.rs` 字串裡用到的字轉成點陣，連同動畫一起放進韌體，字形表約 4.2 KB（140 字）。
 
 全家福用藍色通道加固定門檻轉成黑白（`--channel B --threshold 110`）。範例照片是黃色背景，黃色的藍色分量低、膚色的高，這樣臉會亮、背景會暗。換照片時可能要調門檻，參數見 `tools/scripts/make_oled_image.py`。
 
@@ -317,13 +321,13 @@ tools/screenshot.sh shots --anim 跳舞的貓              # 畫一段，並把�
 
 | 工具 | 用途 |
 |---|---|
-| `tools/ctl.sh` | Wi-Fi 指令介面客戶端：查狀態、新增或刪除 Wi-Fi、掃描、重新開機 |
+| `tools/ctl.sh` | 指令介面客戶端：查狀態、管理 Wi-Fi、調音量與排程、播動畫、切換雲端記憶，完整指令見 `tools/ctl.py` 開頭 |
 | `tools/realtime/e2e_speaker.py` | 用筆電喇叭播喚醒詞、問題和「拜拜」給亮亮聽，從序列埠 log 檢查每一輪是否完成 |
 | `tools/realtime/rt_probe.py` | 在主機上模擬裝置連 Realtime，量測延遲與訊息大小 |
 | `tools/realtime/web_search_probe.py` | 量測網路查詢的耗時與回應大小 |
 | `tools/realtime/sing_probe.py`、`sing_compare.py` | 用文字請各模型唱歌，存下語音並估計音高起伏 |
 | `tools/screenshot.sh` | 從裝置讀回螢幕畫面，存成 PNG 與 GIF，全家福預設遮掉 |
-| `tools/realtime/make_clip.py` | 用 OpenAI TTS 產生提示音 |
+| `tools/realtime/make_clip.py` | 用 gpt-audio-1.5 照稿念，產生提示音 |
 | `tools/scripts/heapwalk_diff.py` | `HEAP_WALK=1` 時比對序列埠印出的 heap 區塊，找洩漏 |
 
 ## 目錄
@@ -359,7 +363,7 @@ tools/screenshot.sh shots --anim 跳舞的貓              # 畫一段，並把�
 |---|---|
 | 洩漏 | Rust std 在 ESP-IDF 上每條執行緒結束後留下約 176 bytes；每次對話建立三條，合計約 500 bytes。改成常駐執行緒後，連續 10 輪對話結束時的 free heap 在 ±150 bytes 內 |
 | 對話中最低 free heap | 一般對話約 40 到 46 KB；清唱時兩條 TLS 同開約 31 KB |
-| stack 依實測縮小 | 主執行緒 5.5 KB、麥克風 4.5 KB、網路 7 KB、畫面 3 KB、播放 3 KB、指令 5 KB，各留約 2 KB 餘裕 |
+| stack 依實測縮小 | 主執行緒 5.5 KB、麥克風 4.5 KB、網路 7 KB、畫面 3.5 KB、播放 3 KB、指令 5 KB，各留約 2 KB 餘裕 |
 
 細節見 [docs/05](docs/05-rust-plan.md) 的「記憶體洩漏」與「清唱、招呼台詞與截圖」。
 

@@ -129,10 +129,10 @@ def architecture():
     b["g711"] = Box(790, E, 380, R, "24→8 kHz μ-law", "g711.rs", "[1 2 2 1]/6 低通後取樣", "聆聽中才上傳", "purple")
     b["tools"] = Box(1250, B, 280, R, "本機工具", "tools.rs", "裝置狀態、音量、結束對話", "立即回填")
     b["player"] = Box(1250, C, 280, R, "播放", "player.rs", "提示音與下行語音", "執行緒 player・3 KB", "purple", "thread")
-    b["search"] = Box(1600, A, 300, R, "網路執行緒", "web.rs、voice.rs", "查詢、清唱、招呼台詞、雲端記憶",
+    b["search"] = Box(1600, A, 300, R, "網路執行緒", "web.rs、voice.rs", "查詢、清唱、台詞、動畫、記憶",
                       "執行緒 net・7 KB", pill_kind="thread")
     b["music"] = Box(1600, B, 300, R, "音樂盒", "music.rs", "五首兒歌旋律，整數即時合成", "在主執行緒播放")
-    b["ui"] = Box(1600, C, 300, R, "畫面", "ui.rs、display.rs", "中文字形、聆聽與說話動畫", "執行緒 ui・3 KB",
+    b["ui"] = Box(1600, C, 300, R, "畫面", "ui.rs、display.rs", "中文字形、聆聽與說話動畫", "執行緒 ui・3.5 KB",
                   "green", "thread")
     b["drv"] = Box(790, 1180, 740, 100, "音訊驅動", "audio.rs、xz_audio（C）", "", "ES8311 codec，I2S 全雙工 24 kHz")
     b["usb"] = Box(86, 1380, 272, 76, "USB 序列埠", "log 送到筆電", kind="teal")

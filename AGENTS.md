@@ -22,7 +22,7 @@
 | 板子 SKU | `xmini-c3-v3`（上游 `main/boards/xmini/c3-v3`） | 開機 log |
 | 出廠韌體 | xiaozhi 2.3.0，ESP-IDF v5.5.4 | 開機 log |
 
-詳見 `docs/01-device-recon.md`。上游板子定義預設 16 MB flash，本機要用 `partitions/v2/4m.csv`，`firmware/build.sh` 已處理。
+詳見 `docs/01-device-recon.md`。上游板子定義預設 16 MB flash，本機要用 4 MB 分割表：Rust 韌體用 `rust/partitions.csv`，舊 C++ 韌體用上游 `partitions/v2/4m.csv`（`firmware/build.sh` 已處理）。
 
 ## 執行環境
 
@@ -39,17 +39,20 @@
 - 不對 eFuse 做任何寫入（`espefuse.py burn_*`）。這類操作不可逆。
 - 改分割表、改 NVS、改 OTA 設定前先回報。
 
+- 燒錄會讓裝置重開機。燒錄前先跑 `tools/ctl.sh status`，確認 `"standby": true`（沒有人正在跟它對話）再動手。
 - 燒 merged binary 會覆寫 `0x9000` 的 NVS，已存的 Wi-Fi 會消失，燒完要跑 `tools/provision-wifi.sh`。
 
 ## 私人素材
 
-- 使用者的家庭照片放 `assets/private/`（已列入 `.gitignore`），由它產生的 C 陣列只出現在 `build/`。兩者都不進版控、不貼到 issue 或文件。
+- 使用者的家庭照片放 `assets/private/`（已列入 `.gitignore`），由它產生的點陣資料只出現在 `build/` 與 `rust/target/`。兩者都不進版控、不貼到 issue 或文件。
+- 喚醒詞的真人錄音、合成語音與訓練快取放 `assets/private/kws/`，同樣不進版控。repo 只放訓練好的模型 `rust/assets/kws/`。
+- 截圖若拍到全家福畫面，公開前要遮罩。
 - 含照片的韌體產物不公開散布。
 
 ## 機密
 
-- API key（OpenAI、DeepSeek 等）、Wi-Fi 密碼只放 `.env` 或本機設定檔，不進版控，不寫進文件與 commit message。
-- repo 內只放 `.env.example`，值用佔位字串。
+- API key（OpenAI、DeepSeek 等）、Wi-Fi 密碼、`CONTROL_TOKEN`、`PROFILE_URL`、`PROFILE_SECRET` 只放 `device.env`，不進版控，不寫進文件與 commit message。
+- repo 內只放 `device.env.example`，值用佔位字串。
 - push 前掃描暫存區，確認沒有 key、密碼、出廠韌體映像。
 
 ## Git

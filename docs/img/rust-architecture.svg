@@ -107,7 +107,7 @@
 <rect x="1600" y="190" width="300" height="110" rx="14" fill="#fbf5a6" stroke="#111111" stroke-width="2.4"/>
 <text x="1750.0" y="215" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">網路執行緒</text>
 <text x="1750.0" y="235" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">web.rs、voice.rs</text>
-<text x="1750.0" y="254" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">查詢、清唱、招呼台詞、雲端記憶</text>
+<text x="1750.0" y="254" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">查詢、清唱、台詞、動畫、記憶</text>
 <rect x="1683.9" y="272" width="132.2" height="21" rx="10.5" fill="#dbe7fb" stroke="#4b4a46" stroke-width="1"/>
 <text x="1750.0" y="287.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">執行緒 net・7 KB</text>
 <rect x="1600" y="390" width="300" height="110" rx="14" fill="#fbf5a6" stroke="#111111" stroke-width="2.4"/>
@@ -120,8 +120,8 @@
 <text x="1750.0" y="615" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">畫面</text>
 <text x="1750.0" y="635" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">ui.rs、display.rs</text>
 <text x="1750.0" y="654" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">中文字形、聆聽與說話動畫</text>
-<rect x="1687.5" y="672" width="125.0" height="21" rx="10.5" fill="#dbe7fb" stroke="#4b4a46" stroke-width="1"/>
-<text x="1750.0" y="687.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">執行緒 ui・3 KB</text>
+<rect x="1680.2" y="672" width="139.5" height="21" rx="10.5" fill="#dbe7fb" stroke="#4b4a46" stroke-width="1"/>
+<text x="1750.0" y="687.5" font-size="13" fill="#111111" text-anchor="middle" font-weight="normal">執行緒 ui・3.5 KB</text>
 <rect x="790" y="1180" width="740" height="100" rx="14" fill="#fbf5a6" stroke="#111111" stroke-width="2.4"/>
 <text x="1160.0" y="1205" font-size="16.5" fill="#111111" text-anchor="middle" font-weight="bold">音訊驅動</text>
 <text x="1160.0" y="1225" font-size="13.5" fill="#4b4a46" text-anchor="middle" font-weight="normal">audio.rs、xz_audio（C）</text>

@@ -1,5 +1,7 @@
 # ESP32-C3 直連 OpenAI Realtime 的可行性
 
+> 2026-11-28 的評估紀錄。結論後來在實機驗證，裝置已改為直連，見 [docs/04](04-native-openai.md) 與 [docs/05](05-rust-plan.md)。
+
 現行架構需要筆電上的 bridge。這份文件評估另一條路：裝置不經 bridge，直接用 OpenAI Realtime API 做語音對話。
 
 目前結論：WebRTC 路線在這顆 C3 上不可行；WebSocket 搭配 G.711 8 kHz 是唯一可能的方向，但還沒在實機上量過記憶體，尚未定案。

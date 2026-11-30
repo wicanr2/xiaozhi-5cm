@@ -55,7 +55,7 @@ fn main() {
     let hours = get("ACTIVE_HOURS");
     let (h0, h1) = hours.split_once('-').and_then(|(a, b)| Some((a.trim().parse::<u32>().ok()?, b.trim().parse::<u32>().ok()?))).unwrap_or((8, 21));
     let mut instructions = fs::read_to_string(&instr_path).expect("讀不到 firmware/instructions.txt").trim().replace("{MODEL}", &model);
-    // 基本個性（firmware/soul.md，公開版）；開雲端記憶時，Drive 上的 soul.md 會接在後面並優先
+    // 基本個性（firmware/soul.md，公開版）；開雲端記憶時，試算表 soul 分頁的個性會接在後面並優先
     if let Ok(soul) = fs::read_to_string(&soul_path) {
         instructions.push_str("\n\n");
         instructions.push_str(soul.trim());

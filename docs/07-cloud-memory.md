@@ -13,7 +13,7 @@ ESP32-C3 的記憶體放不下長期記憶，所以亮亮的個性與記憶放�
 | 更新時機 | 開機後、對話中寫過記憶的那次對話結束後、待機每 60 分鐘。手機改了試算表想馬上生效，執行 `tools/ctl.sh profile refresh` |
 | 寫入 | 模型呼叫 `memory` 工具，參數轉給 Apps Script，結果原樣回給模型 |
 | 開關 | `tools/ctl.sh profile off`／`on`，存在裝置的 NVS，重開機也記得，下一次對話生效。關掉時只用韌體內建的指示與個性，也不提供 `memory` 工具 |
-| 上限 | 個性 600 字、家人檔案 600 字、筆記 900 字，由 Apps Script 檢查。中文一字 3 bytes，加上韌體內建指示，`session.update` 約 9 KB |
+| 上限 | 個性 600 字、家人檔案 600 字、筆記 900 字。個性超過時 Apps Script 只回傳前 600 字；家人檔案與筆記寫入時超過就回錯誤。中文一字 3 bytes，加上韌體內建指示，`session.update` 約 9 KB |
 
 Google Drive 的 API key 只能讀公開檔案，寫入私人檔案要用 OAuth，所以這裡改用 Apps Script：它以試算表擁有者的身分執行，裝置只要知道網址與密碼。
 

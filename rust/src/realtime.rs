@@ -1,4 +1,4 @@
-//! OpenAI Realtime API 客戶端：TLS WebSocket、G.711 μ-law 8 kHz。
+//! OpenAI Realtime API 客戶端：TLS WebSocket，上行 G.711 μ-law 8 kHz，下行 PCM 24 kHz 或 μ-law（OPENAI_OUTPUT_AUDIO）。
 //!
 //! WebSocket 回呼在 esp_websocket_client 的 task 裡執行，而且執行期間持有 client 的鎖。
 //! 事件分兩條 channel：

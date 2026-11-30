@@ -1,5 +1,7 @@
 # Bridge 設定、修改與 prompt 機制
 
+> 裝置改為直連 OpenAI 之前的架構紀錄。bridge 現在只當除錯用，`xz5cm-server` container 與映像已刪除；要用時以 `docker compose -f server/docker-compose.yml up -d --build` 重建（會重新下載約 10.8 GB 的上游映像）。
+
 Bridge 是 [xinnan-tech/xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server) `v0.9.8` 的官方映像 `ghcr.io/xinnan-tech/xiaozhi-esp32-server:server_0.9.8`。本 repo 在官方映像上加裝 OpenCC，建成本地映像 `xz5cm-server:0.9.8-zhtw`（`server/Dockerfile`）。其餘行為的改變都靠設定檔和掛載檔。以下行號都指上游 v0.9.8 的 `main/xiaozhi-server/`。
 
 ## 一輪對話怎麼走

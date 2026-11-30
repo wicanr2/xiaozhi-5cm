@@ -1,6 +1,6 @@
 # Rust 版韌體規劃
 
-目標是用 Rust 重寫整套韌體：裝置直連 OpenAI Realtime，並提供 WebSocket 指令介面管理 Wi-Fi 清單。C++ 版（xiaozhi-esp32 加本 repo 的 patch）繼續當可用的基準，Rust 版逐關追上。
+目標是用 Rust 重寫整套韌體：裝置直連 OpenAI Realtime，並提供區網指令介面管理 Wi-Fi 清單。C++ 版（xiaozhi-esp32 加本 repo 的 patch）一開始當基準，Rust 版逐關追上；現在裝置跑的是 Rust 版。
 
 ## 前提
 
@@ -13,24 +13,24 @@ C3 只有約 400 KB SRAM、沒有 PSRAM，執行中可用 heap 約 60 到 100 KB
 | 執行環境 | std，`esp-idf-svc` 0.54 系列，跑在 ESP-IDF v6.1 上 | esp-rs/esp-idf CI 有測 `riscv32imc-esp-espidf` 加 v6.1；no_std 路線的 I2S、Wi-Fi、ADC 仍是 unstable |
 | 工具鏈 | 釘版 nightly 加 `rust-src`（`-Zbuild-std`），自建 Docker 映像，以 `espressif/idf:v6.1` 為底 | 上游 CI 釘 `nightly-2026-10-19`，註明新版 nightly 曾因 libc 變更編不過 |
 | v6 設定 | `--cfg espidf_picolibc` | esp-idf-sys BUILD-OPTIONS.md |
-| WebSocket | 先試 `EspWebSocketClient`，緩衝設 8 KB；遇到大訊框拆包問題就改用 esp-idf-sys 直接呼叫 C 的 `esp_websocket_client` | esp-idf-svc issue #666：超過緩衝的訊框無法重組。OpenAI 單則訊息實測最大 4,475 bytes |
+| WebSocket | `EspWebSocketClient`，收送緩衝各 2 KB，超過的訊息分段送來由 `realtime.rs` 重組；語音訊息邊收邊解碼（見「記憶體分析與修正」） | 規劃時打算用 8 KB 緩衝，參考 esp-idf-svc issue #666（超過緩衝的訊框無法重組） |
 | 音訊 codec | 透過 remote component `espressif/esp_codec_dev` 初始化 ES8311 | 有 S3 上的 Rust 前例（jmorille/esp32-s3-korvo2-rs） |
-| 喚醒詞 | remote component `espressif/esp-sr` 加 bindgen，從 assets 分區 mmap 後 `srmodel_load` | 有 S3 前例；C3 無前例，要實測 |
-| 螢幕 | `ssd1306` 加 `embedded-graphics`；繁體字型自訂點陣格式存 assets 分區，自寫 `TextRenderer` | `u8g2-fonts` 只有簡體字集 |
+| 喚醒詞 | 自訓「你好亮亮」模型，`esp-tflite-micro` 1.4.3 加 `esp-micro-speech-features` 1.2.3（`components/xz_kws`），模型 `include_bytes!` 編進韌體 | 規劃時打算用 `espressif/esp-sr` 的 WakeNet，改變的原因見 docs/06 |
+| 螢幕 | 自寫 SSD1306 驅動（`display.rs`）加 `embedded-graphics`；繁體字形表在編譯時產生，`include_bytes!` 編進韌體 | `u8g2-fonts` 只有簡體字集。assets 分區後來改存雲端記憶的快取 |
 
 ## 分關計畫
 
 每一關都有過關條件，沒過就停下來重新評估，不往下堆功能。
 
-| 關卡 | 內容 | 過關條件 |
-|---|---|---|
-| R0 工具鏈 | 鎖版 Docker 映像，編出 C3 的 hello world，燒錄、讀 log | 映像可重現；hello world 開機正常 |
-| R1 網路與直連 | Wi-Fi 三組預設 SSID 挑最強連線；wss 連 OpenAI，送 `session.update`，收送 G.711（先用固定音檔代替麥克風） | 能收到完整語音回覆；記錄連線前後與對話中的最低 free heap、largest free block，和 C++ 版比較 |
-| R2 音訊 | ES8311 + I2S 全雙工；麥克風 24 kHz 轉 8 kHz μ-law 上傳，下行 μ-law 轉 24 kHz 播放；流量控制 | 實機一問一答有聲音；長回答不掉音、不當機 |
-| R3 指令介面 | 裝置上的 WebSocket 指令伺服器（見下節），先做 Wi-Fi 清單管理 | 從主機用腳本新增、刪除、列出 Wi-Fi，重開機後生效 |
-| R4 喚醒詞 | WakeNet9s FFI，「你好小智」 | 喚醒率與 C++ 版相當；heap 不低於 R1 量測值太多 |
-| R5 螢幕 | SSD1306、狀態列、繁體字幕、全家福相框、太陽圖示 | 畫面與 C++ 版相當 |
-| R6 收尾 | 按鍵、電量、省電、本機工具（音量、狀態）、`end_conversation`、閒置 15 秒回待命 | 連續使用一天無當機 |
+| 關卡 | 內容 | 過關條件 | 結果 |
+|---|---|---|---|
+| R0 工具鏈 | 鎖版 Docker 映像，編出 C3 的 hello world，燒錄、讀 log | 映像可重現；hello world 開機正常 | 2026-11-28 通過 |
+| R1 網路與直連 | Wi-Fi 三組預設 SSID 挑最強連線；wss 連 OpenAI，送 `session.update`，收送 G.711（先用固定音檔代替麥克風） | 能收到完整語音回覆；記錄連線前後與對話中的最低 free heap、largest free block，和 C++ 版比較 | 2026-11-28 通過 |
+| R2 音訊 | ES8311 + I2S 全雙工；麥克風 24 kHz 轉 8 kHz μ-law 上傳，下行 μ-law 轉 24 kHz 播放；流量控制 | 實機一問一答有聲音；長回答不掉音、不當機 | 完成；下行後來改為 pcm24 |
+| R3 指令介面 | 裝置上的指令伺服器（見下節），先做 Wi-Fi 清單管理 | 從主機用腳本新增、刪除、列出 Wi-Fi，重開機後生效 | 完成，改用 TCP 一行一個 JSON |
+| R4 喚醒詞 | WakeNet9s FFI，「你好小智」 | 喚醒率與 C++ 版相當；heap 不低於 R1 量測值太多 | 改為自訓「你好亮亮」模型，見 docs/06 |
+| R5 螢幕 | SSD1306、狀態列、繁體字幕、全家福相框、太陽圖示 | 畫面與 C++ 版相當 | 完成 |
+| R6 收尾 | 按鍵、電量、省電、本機工具（音量、狀態）、`end_conversation`、閒置 15 秒回待命 | 連續使用一天無當機 | 按鍵、音量、`end_conversation`、閒置回待機已完成；電量與省電未做 |
 
 R1 是第一個決策點：如果 Rust 版的最低 heap 比 C++ 版少太多，連 TLS 都放不下，就改成只在 C++ 版加指令介面，Rust 版暫停。
 
@@ -42,21 +42,27 @@ R1 是第一個決策點：如果 Rust 版的最低 heap 比 C++ 版少太多，
 |---|---|
 | 位址 | TCP 9001，mDNS 廣播 `liangliang.local`（`MDNS_HOSTNAME` 可改），服務 `_xz5cm-ctl._tcp` |
 | 認證 | 連線後第一行必須是 `{"cmd":"auth","token":"..."}`。token 是 `device.env` 的 `CONTROL_TOKEN`，編進韌體；錯了等 1 秒後回錯誤並斷線。空的就不啟動 |
-| 連線 | 同時只服務一個，每行上限 1 KB，閒置 120 秒斷線 |
-| 清單 | 存 NVS（namespace `xz_ctl`），最多三組。開機時 NVS 清單與 `device.env` 的清單一起當候選，挑訊號最強的連；SSID 相同時用 NVS 的密碼，所以 NVS 寫錯也還能連回 `device.env` 的網路 |
+| 連線 | 同時只服務一個，每行上限 4 KB，閒置 120 秒斷線 |
+| 清單 | 存 NVS（namespace `xz_ctl`），最多三組。開機時 NVS 清單與 `device.env` 的清單一起當候選，挑訊號最強的連。SSID 相同時只用 NVS 的密碼，所以 NVS 存了錯的密碼就連不上這個 SSID，要用 `wifi remove` 刪掉；燒錄合併映像也會清空 NVS |
 | 套用 | `wifi.apply` 就是重新開機，開機時掃描並重新挑選 |
 
 指令：
 
 | 指令 | 回應 |
 |---|---|
-| `{"cmd":"status"}` | 版本、IP、目前 SSID、RSSI、free heap、最低 heap、開機秒數、是否待機 |
+| `{"cmd":"status"}` | 版本、IP、目前 SSID、RSSI、free heap、最低 heap、開機秒數、是否待機、音量、雲端記憶開關、排程 |
 | `{"cmd":"wifi.list"}` | `saved`（NVS）、`builtin`（device.env）、`connected`，不回傳密碼 |
 | `{"cmd":"wifi.add","ssid":"...","password":"..."}` | 新增或更新一組；滿三組時回錯誤 |
 | `{"cmd":"wifi.remove","ssid":"..."}` | 刪除一組 |
 | `{"cmd":"wifi.set","networks":[...]}` | 整份換掉，最多三組 |
 | `{"cmd":"wifi.scan"}` | 附近 AP 與訊號；對話中拒絕，避免中斷收發 |
 | `{"cmd":"wifi.apply"}`、`{"cmd":"reboot"}` | 回應後重新開機 |
+| `{"cmd":"volume","value":110}` | 喇叭音量 0 到 120，重開機回到 `SPEAKER_VOLUME` |
+| `{"cmd":"schedule",...}` | 招呼與待機動畫的間隔與時段，存 NVS（見「招呼排程」）；不帶參數就回傳目前設定 |
+| `{"cmd":"profile.mode","on":true}`、`{"cmd":"profile.refresh"}` | 開關雲端記憶、立刻重新讀取（docs/07） |
+| `{"cmd":"anim","idea":"..."}`、`{"cmd":"anim.play","anim":{...}}` | 請模型畫一段動畫；直接播放一段動畫 JSON |
+| `{"cmd":"greet"}` | 立刻做一次待機招呼；對話中不做 |
+| `{"cmd":"screen.dump"}`、`{"cmd":"screen.show",...}` | 讀回目前畫面的 1 KB 點陣；切換畫面（截圖用） |
 
 主機端用 `tools/ctl.sh`（容器內執行 `tools/ctl.py`，`--network host`）。它自己送 mDNS 查詢解析 `.local`，容器裡不需要 avahi。`wifi add <SSID>` 的密碼先找 `device.env` 裡同名的 `WIFI_n`，找不到才提示輸入，不出現在命令列歷史。
 
@@ -71,16 +77,33 @@ Wi-Fi 密碼在區網內不加密傳送，與原規劃的 `ws://` 相同。
 ```
 rust/
   Dockerfile          鎖版工具鏈（espressif/idf:v6.1 + nightly + espflash）
-  Cargo.toml
-  rust-toolchain.toml
-  sdkconfig.defaults
-  build.rs
+  build.sh            產生字形與圖示點陣、複製喚醒詞模型，再在容器內編譯，輸出 target/xiaoyou-merged.bin
+  build.rs            由 device.env 產生 config.rs，帶入 build.sh 產生的點陣
+  partitions.csv      4 MB 分割表
+  components/         C shim：xz_audio（ES8311、I2S）、xz_kws（TFLite Micro）
+  assets/             編進韌體的提示音（clips/）與喚醒詞模型（kws/）
   src/
-    main.rs
-    wifi.rs           多 SSID、NVS 清單
-    realtime.rs       OpenAI Realtime 協定與事件狀態機
-    audio.rs          I2S、ES8311、G.711、重取樣
-    ctl.rs            WebSocket 指令伺服器
+    main.rs           開機、待機狀態機、麥克風與按鍵執行緒
+    session.rs        一次對話的收發與狀態切換
+    realtime.rs       OpenAI Realtime 協定與事件解析
+    tools.rs          給模型呼叫的工具、常駐網路執行緒
+    web.rs            網路查詢（Responses API web_search）
+    voice.rs          gpt-audio 清唱與招呼台詞
+    anim.rs           LLM 動畫的請求、串流解析與檢查
+    music.rs          音樂盒
+    profile.rs        雲端個性與記憶（docs/07）
+    audio.rs          ES8311、I2S、音量
+    player.rs         常駐播放執行緒
+    g711.rs           μ-law 編解碼與 3 倍重取樣
+    resample.rs       24 kHz 轉 16 kHz
+    kws.rs            喚醒詞偵測與聲音檢查（docs/06）
+    barge.rs          打斷說話偵測
+    ui.rs             畫面執行緒、中文字形、動畫播放
+    display.rs        SSD1306 驅動與截圖快照
+    wifi.rs           多 SSID 掃描與連線
+    ctl.rs            指令介面（TCP 9001）
+    record.rs         錄音埠（TCP 9000）
+    heapwalk.rs       heap 區塊診斷
 ```
 
 金鑰、Wi-Fi 密碼、控制 token 一樣由 `device.env` 在建置時產生，只存在 `rust/target/`，不進版控。
@@ -146,7 +169,7 @@ rust/
 | 項目 | 做法 |
 |---|---|
 | 中文字 | Fusion Pixel Font 12px 等寬台灣字形（SIL OFL 1.1），鎖版容器 `xz5cm-fontgen:1` 下載並驗 SHA-256 |
-| 字形表 | `tools/scripts/make_oled_ui.py` 收集 `ui.rs` 雙引號字串裡的字加上可列印 ASCII，每字 30 bytes，依碼位排序，裝置端二分搜尋。目前 120 字、3,600 bytes |
+| 字形表 | `tools/scripts/make_oled_ui.py` 收集 `ui.rs` 雙引號字串裡的字加上可列印 ASCII，每字 30 bytes，依碼位排序，裝置端二分搜尋。2026-11-30 建置時 140 字、4,200 bytes |
 | 動畫 | 同一支腳本畫耳朵（聲波由外往內，0 到 3 道）與嘴巴（閉、半開、全開、半開，聲波往外），各 4 張 48×34 |
 | 版面 | 左邊全家福 64×64；右邊上方動畫，下方一行中文狀態。待機時右邊是放大兩倍的「亮亮」與「待機中」 |
 
@@ -171,7 +194,7 @@ rust/
 | 曲目 | 公版兒歌：小星星、兩隻老虎、生日快樂、小蜜蜂、瑪莉有隻小綿羊，用簡譜字串記錄 |
 | 合成 | 整數運算（C3 沒有 FPU）：256 點正弦表、相位累加，基音加 2、3 倍頻，起音 3 ms、衰減時間常數約 0.4 秒，最多 4 個音同時響 |
 | 音域 | `1` 是 C6。用 C5 時，小喇叭播出的基音比 2 倍頻弱 |
-| 流程 | 模型先說「我來唱某某給你聽」再呼叫 `sing`。裝置等這句播完才開始播旋律，播放期間不上傳麥克風、畫面顯示「唱歌中」。播完才回填工具結果，模型接著問主人喜不喜歡 |
+| 流程 | 當時的做法：模型先說「我來唱某某給你聽」再呼叫 `sing`。裝置等這句播完才開始播旋律，播放期間不上傳麥克風、畫面顯示「唱歌中」。播完才回填工具結果，模型接著問主人喜不喜歡。現在 `sing` 改由 gpt-audio 清唱，音樂盒是另一個工具 `music_box`（見「清唱、招呼台詞與截圖」） |
 
 驗證：用筆電喇叭播「請你唱小星星給我聽」，同時從錄音埠（TCP 9000）錄下裝置麥克風的聲音，逐音偵測頻譜峰值。42 個音的音高與順序都正確，間隔 0.6 秒，符合 100 bpm。這次對話的 heap 最低 42.7 KB，錄音埠串流也在執行。
 
@@ -264,7 +287,7 @@ OpenAI 目前沒有音樂生成模型。
 |---|---|
 | 語音佇列 6 格改 4 格：清唱時生產端比播放快，佇列一直是滿的，每格 2.9 KB | 約 5.8 KB |
 | 錄音埠改成 `RECORD_PORT=1` 才建立 | 4 KB stack 與 socket |
-| 依實測縮小 stack：主執行緒 8 → 5.5 KB、麥克風 6 → 4.5 KB、畫面 4 → 3 KB、網路 8 → 7 KB | 約 6 KB |
+| 依實測縮小 stack：主執行緒 8 → 5.5 KB、麥克風 6 → 4.5 KB、畫面 4 → 3 KB（畫動畫時加回 3.5 KB） | 約 5 KB |
 
 調整後的 stack 剩餘（實測）：主執行緒 2.8 KB、網路 2.0 KB、麥克風 2.2 KB、畫面 1.9 KB、指令 2.3 KB、播放 2.0 KB、WebSocket task 1.2 KB（8 KB，未調整）。清唱〈小星星〉17.8 秒，heap 最低 31.3 KB；招呼台詞 2.9 到 3.6 秒。
 
@@ -284,7 +307,7 @@ OpenAI 目前沒有音樂生成模型。
 | `P` | 點 x y |
 | `S` | 文字 x y 英數字（FONT_6X10） |
 
-`f` 是 1 實心、0 空心。解析後限制最多 8 格、每格 32 個圖形，每格 80 到 600 ms，整段最多播 15 秒。畫面執行緒用 embedded-graphics 畫在 1 KB 畫面緩衝，播放中收到的狀態切換等播完再顯示。
+`f` 是 1 實心、0 空心。解析後限制每格 32 個圖形。當時最多 8 格、每格 80 到 600 ms、整段最多播 15 秒；加長後改為最多 16 格、每格 80 到 800 ms、最多 30 秒（見下一節）。畫面執行緒畫圓、三角形與文字時 stack 實測只剩約 1 KB，所以從 3 KB 加到 3.5 KB。畫面執行緒用 embedded-graphics 畫在 1 KB 畫面緩衝，播放中收到的狀態切換等播完再顯示。
 
 同一個主題的實測：
 

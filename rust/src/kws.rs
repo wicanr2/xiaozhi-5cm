@@ -1,5 +1,5 @@
 //! 喚醒詞「你好亮亮」：components/xz_kws（TFLite Micro audio frontend + TFLite Micro）。
-//! 模型由 tools/kws/train 訓練，放 assets/private/kws/model/，build.sh 複製進 OUT_DIR；沒有模型就停用。
+//! 模型由 tools/kws/train 訓練，放 rust/assets/kws/，build.sh 複製進 OUT_DIR；沒有模型就停用。
 
 use anyhow::{bail, Result};
 use esp_idf_svc::sys;
@@ -20,7 +20,7 @@ const WARMUP_FEEDS: u32 = 50;
 /// 鍵盤敲擊每一下只有 20 到 40 ms，說「你好亮亮」每個字都有 150 ms 以上的連續有聲段。
 /// 第二版模型本身已不受敲擊聲影響，這裡是保險。條件放寬是為了遠距離說話：
 /// 原本 10 dB／200 ms 在訊噪比 6 dB 時，模型已認出的 62 段只剩 3 段能喚醒；
-/// 4 dB／150 ms 時 62/62，對第一版模型的大聲打字仍從每小時 456 次降到 12 次（gate_tune，docs/06）。
+/// 4 dB／150 ms 時 62/62，對第一版模型的大聲打字仍從每小時 456 次降到 12 次（tools/kws/train/noise_probe.py，docs/06）。
 const GATE_HOP: usize = 160; // 10 ms
 const GATE_WIN: usize = 130; // 1.3 秒
 const GATE_RUN_MIN: u16 = 15; // 150 ms

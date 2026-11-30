@@ -21,7 +21,7 @@ ESP32-C3 只能跑 ESP-SR 預訓練的 WakeNet9s 模型（你好小智、Hi ESP�
 | 易混淆詞 | 你好、亮亮、你好小亮、你好娘娘、你好良良、你好樂樂、你好小智、月亮好亮等（`tools/kws/synth.py` 的 `NEG`），用合成語音產生 | 數百段 |
 | 一般語音與噪音 | 合成的日常句子、家中環境噪音（電視、冷氣、廚房）、靜音 | 數小時等級 |
 
-真人錄音最好直接用機器人的麥克風錄，聲學特性才會一致。Rust 版會加一個錄音模式：按住 BOOT 鍵錄一段，經區網指令介面（R3）傳回筆電。在這之前，也可以先用手機錄音，一人一個檔案，每次之間停一兩秒，由腳本自動切段。
+真人錄音最好直接用機器人的麥克風錄，聲學特性才會一致。Rust 版的錄音埠（`rust/src/record.rs`，`RECORD_PORT=1` 才啟用）在 TCP 9000 等待，筆電用 `tools/kws/record_device.py` 連上後即時收 16 kHz PCM。也可以用手機錄音，一人一個檔案，每次之間停一兩秒，由 `tools/kws/segment.py` 自動切段。
 
 錄音檔放 `assets/private/kws/`，跟全家福一樣不進版控。
 
@@ -36,7 +36,7 @@ ESP32-C3 只能跑 ESP-SR 預訓練的 WakeNet9s 模型（你好小智、Hi ESP�
 | 執行 | espressif/esp-tflite-micro（C++ 元件），Rust 透過 C shim 呼叫 |
 | 判定 | 每 100 ms 推論一次，連續 3 次機率超過門檻才喚醒 |
 
-記憶體：Rust 版對話中最低 heap 約 100 KB，tensor arena 預估 20 到 30 KB，放得下。
+記憶體：tensor arena 預估 20 到 30 KB。arena 只在待機時配置，連 OpenAI 之前釋放，不和 TLS 同時佔用（docs/05「記憶體分析與修正」）。
 
 ## 驗收
 
@@ -49,7 +49,7 @@ ESP32-C3 只能跑 ESP-SR 預訓練的 WakeNet9s 模型（你好小智、Hi ESP�
 1. 合成語音資料產生器（正樣本、易混淆詞、一般句子），在 Docker 內執行。
 2. 特徵抽取與訓練腳本（TensorFlow，Docker 內鎖版），輸出 int8 TFLite 與評估報告。
 3. 裝置端 log-mel（Rust）與 TFLite Micro 元件，先在主機用同一段音訊比對特徵與分數。
-4. Rust 版錄音模式與指令介面傳檔，收集真人樣本後重新訓練。
+4. 用錄音埠收集真人樣本後重新訓練。
 5. 實機驗收，調整門檻。
 
 在模型完成前，Rust 版先用 BOOT 鍵開始對話，不再一開機就持續收音。

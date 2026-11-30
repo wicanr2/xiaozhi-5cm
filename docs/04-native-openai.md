@@ -1,6 +1,6 @@
-# 直連 OpenAI Realtime（正式架構）
+# 直連 OpenAI Realtime（C++ 版）
 
-裝置不經 bridge，直接用 TLS WebSocket 連 `wss://api.openai.com/v1/realtime`，上下行音訊都用 G.711 μ-law 8 kHz（`audio/pcmu`）。辨識、對話、合成都由 Realtime 模型一次完成。Bridge 只留作除錯用。
+裝置不經 bridge，直接用 TLS WebSocket 連 `wss://api.openai.com/v1/realtime`，上下行音訊都用 G.711 μ-law 8 kHz（`audio/pcmu`）。辨識、對話、合成都由 Realtime 模型一次完成。這是 C++ 版（2026-11-28）的做法，現行的 Rust 版見文末「後續」。Bridge（`server/`）只留作除錯用，container 與映像已刪除，要用時再重建。
 
 ## 為什麼這樣做
 
@@ -80,13 +80,16 @@
 API key 以明文編進韌體。任何人拿到裝置、接上 USB，都能讀出 flash 取得金鑰。加密 flash 需要燒 eFuse，不可逆，本專案不做。建議：
 
 - 為這台機器另開一把 project key，並在 OpenAI 後台設定用量上限。
-- 含金鑰的 `build/` 產物不要散布。
+- 含金鑰的 `build/` 與 `rust/target/` 產物不要散布。
 
 ## 費用
 
 依 OpenAI 定價頁，`gpt-realtime-2.1` 推算約為使用者說話每分鐘 0.019 美元、助理說話每分鐘 0.077 美元；mini 版約為三分之一。來源與計算見 [docs/03](03-native-realtime-feasibility.md)。
 
-## 還沒做完的事
+## 後續
 
-- 實機記憶體量測：連線前後與對話中的 free heap、最低 heap。
-- 喚醒詞「hi 老又」：C3 只能跑 WakeNet9s 預訓練模型。自訓方案是 microWakeWord 流程產出 TFLite Micro 模型取代 WakeNet9s，但 C3 上沒有成功案例，模型約佔 30 到 40 KB RAM，要等直連版的記憶體量完再評估。
+本文記錄 C++ 版的直連做法。之後的工作都在 Rust 版，見 [docs/05](05-rust-plan.md)：
+
+- 實機記憶體量測：docs/05 的「R1 網路與直連」與「記憶體分析與修正」。
+- 下行語音：Rust 版把 `response.output_audio.delta` 邊收邊解碼，不用整則放進 RAM，所以下行改用 PCM 24 kHz（`OPENAI_OUTPUT_AUDIO=pcm24`），上行仍是 μ-law 8 kHz。
+- 喚醒詞：改為自訓的「你好亮亮」TFLite Micro 模型，見 [docs/06](06-wake-word-plan.md)。
