@@ -352,3 +352,24 @@ ESP32 上用 `gpt-5.5` 實測 13 到 17 秒。待機隨機動畫從 28 個主題
 - 網路執行緒忙碌時（畫圖、清唱、查詢）不計入對話閒置的 15 秒。
 - 指令介面 `anim.play` 直接播放一段動畫 JSON（一行上限改為 4 KB），`tools/screenshot.sh --anim-file` 播放並截成 GIF。
 - 時序圖 `docs/img/rust-drawing.svg`（`tools/diagrams/gen_rust_diagrams.py` 產生）。
+
+## Wi-Fi 冷開機連線與網路資訊畫面（2026-11-30）
+
+斷電再上電後連 Wi-Fi 特別慢，有時一直停在「連接 Wi-Fi」。log 顯示第一次認證 20 ms 就被拒（`auth -> init`，原因碼 202 `WIFI_REASON_AUTH_FAIL`），第二次就成功。原本 `BlockingWifi::connect` 只呼叫一次 `esp_wifi_connect`，驅動在認證失敗後不會自己重試，於是白等滿 15 秒（esp-idf-svc 的 `CONNECT_TIMEOUT`）；清單裡沒有別的 AP 時 `run()` 回傳錯誤，裝置就停在那裡。
+
+| 修正 | 效果 |
+|---|---|
+| 訂閱 `WifiEvent::StaDisconnected`，收到就重試，每個 AP 3 次；都失敗就重新掃描，直到連上 | 認證失敗後約 0.4 秒重試；手機熱點比亮亮晚開也連得上 |
+| `ClientConfiguration` 指定掃到的 BSSID、頻道與 `ScanMethod::FastScan` | 預設的 `CompleteScan` 每次連線前都掃全部頻道，約 2.4 秒 |
+
+| 情況 | Wi-Fi 啟動到連上 |
+|---|---|
+| 修正前，冷開機 | 第一次認證失敗時等 15 秒後放棄 |
+| 只加重試，冷開機 | 12.6 秒 |
+| 兩項都改，冷開機 2 次 | 3.7、3.8 秒（上電到連上約 7.4 秒），都是第一次就成功 |
+
+熱點的加密是 `WPA2Personal`，不是 WPA3。第一次認證為什麼偶爾被拒還沒查到，今天錄到 2 次。
+
+沒接 USB 時看不到 log，所以畫面在開機連上 Wi-Fi（停 5 秒）、連線中、出錯（停 10 秒）時整頁顯示 AP、訊號、IP 與 MAC，出錯時多一行英數原因（`Wi-Fi lost`、`connect timeout, ws closed`、`OpenAI <錯誤碼>`）。
+
+序列埠監看原本一開埠就重置晶片（`rst:0x15 USB_UART_CHIP_RESET`）：ESP32-C3 的 USB Serial/JTAG 在 RTS 高、DTR 低時重置，Linux 開埠時兩者都拉高，`serial_monitor.py` 先放 DTR 就經過了重置狀態。改成先放 RTS 再放 DTR 後不再重置，才錄得到真正的冷開機 log。
