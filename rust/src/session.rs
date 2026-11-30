@@ -55,13 +55,13 @@ pub fn run(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
 fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
     let t0 = Instant::now();
     let mut rt = Realtime::connect(config::OPENAI_API_KEY, config::OPENAI_MODEL)?;
-    wait_for(&rt, |e| matches!(e, Event::Connected), Duration::from_secs(15))?;
+    wait_for(&rt, |e| matches!(e, Event::Connected), Duration::from_secs(15), "connect")?;
     let sender = rt.sender.clone();
     // 韌體指示加上 flash 快取裡的雲端個性與記憶（待機時更新，這裡不連網）
     let instructions = if crate::profile::enabled() { crate::profile::instructions() } else { config::INSTRUCTIONS.to_string() };
     sender.send_json(&realtime::session_update(&instructions, config::OPENAI_VOICE, tools::definitions()))?;
     drop(instructions);
-    wait_for(&rt, |e| matches!(e, Event::SessionUpdated), Duration::from_secs(10))?;
+    wait_for(&rt, |e| matches!(e, Event::SessionUpdated), Duration::from_secs(10), "session")?;
     info!("OpenAI 就緒 {} ms", t0.elapsed().as_millis());
     log_heap("對話開始");
 
@@ -258,17 +258,25 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
     Ok(reason)
 }
 
-fn wait_for(rt: &Realtime, pred: impl Fn(&Event) -> bool, timeout: Duration) -> Result<()> {
+/// 錯誤訊息用英數字：出錯畫面只有 ASCII 與 ui.rs 收錄的中文字。stage 標出卡在哪一步
+fn wait_for(rt: &Realtime, pred: impl Fn(&Event) -> bool, timeout: Duration, stage: &str) -> Result<()> {
     let deadline = Instant::now() + timeout;
+    let mut closed = false;
     while Instant::now() < deadline {
         if let Ok(ev) = rt.events.recv_timeout(Duration::from_millis(200)) {
             if pred(&ev) {
                 return Ok(());
             }
-            if let Event::Error { code, message } = ev {
-                bail!("OpenAI error {code}: {message}");
+            match ev {
+                Event::Error { code, message } => bail!("OpenAI {code}: {message}"),
+                // TLS 握手失敗或伺服器斷線時 esp_websocket_client 會送 Disconnected，之後自己重試
+                Event::Disconnected => closed = true,
+                _ => {}
             }
         }
     }
-    bail!("等待事件逾時")
+    if closed {
+        bail!("{stage} timeout, ws closed")
+    }
+    bail!("{stage} timeout")
 }

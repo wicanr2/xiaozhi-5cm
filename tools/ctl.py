@@ -16,7 +16,7 @@
   greet                  立刻做一次待機招呼（測試台詞），對話中不做
   profile refresh        立刻重新讀雲端個性與記憶（手機改了試算表之後）
   profile on|off         開關雲端記憶（存在裝置上，重開機也記得；下一次對話生效）
-  screen show <名稱>     切換畫面：standby、listening、speaking、searching、singing、connecting、wifi、hello、error
+  screen show <名稱>     切換畫面：standby、listening、speaking、searching、singing、connecting、wifi、hello、error、netinfo
 
 token 與預設主機名稱讀 device.env 的 CONTROL_TOKEN、MDNS_HOSTNAME。
 主機名稱以 .local 結尾時，自己送 mDNS 查詢（224.0.0.251:5353）取得 IP。

@@ -13,7 +13,7 @@
 | 網路查詢 | 模型呼叫 `web_search` 工具時，裝置另外呼叫 Responses API（`gpt-5.5` 加 web search），約 6 到 10 秒 |
 | 唱歌 | 清唱：說「唱某某歌」，裝置呼叫 `gpt-audio-1.5` 串流清唱，約 1 秒後開始。音樂盒：五首公版兒歌（小星星、兩隻老虎、生日快樂、小蜜蜂、瑪莉有隻小綿羊），旋律在裝置上即時合成，只有曲調 |
 | 裝置工具 | 查詢 Wi-Fi 與音量、調整音量（0 到 120，100 以上是數位加強）、主人道別時結束對話 |
-| 螢幕 | 128×64 單色 OLED。左邊全家福，右邊中文狀態；聆聽時有耳朵動畫，說話時有嘴巴動畫 |
+| 螢幕 | 128×64 單色 OLED。左邊全家福，右邊中文狀態；聆聽時有耳朵動畫，說話時有嘴巴動畫。開機連上 Wi-Fi、連線中與出錯時整頁顯示 AP、訊號、IP 與 MAC，出錯時多一行原因 |
 | 畫動畫 | 說「畫一隻跳舞的貓」，`gpt-5.5` 用線、矩形、圓、橢圓、三角形、點、英數字當場編排 8 到 12 格的小故事，ESP32 邊收邊畫在全螢幕，約 7 秒後出現第一格。說「沒看到」會立刻重播；待機時每 30 分鐘也會隨機畫一段（見[動態繪圖](#動態繪圖)） |
 | 打斷說話 | 亮亮說話時主人開口，它會在下一個句間空檔停下來改聽主人說（見下方「實測紀錄」） |
 | 提示音與招呼 | 開機歡迎音、喚醒回應。待機 20 分鐘沒人說話會主動招呼（台灣時間 8 點到 21 點），台詞依 `firmware/idle_lines.txt` 的 10 句輪流，由 `gpt-audio-1.5` 念出；連不上網路時播內建的「有人在嗎～我是亮亮」。間隔與時段可用 `tools/ctl.sh schedule` 改 |
@@ -164,10 +164,12 @@ tools/ctl.sh profile refresh         # 手機改了試算表（個性或記憶�
 | 待機 | 聆聽中 | 說話中 |
 |---|---|---|
 | <img src="docs/img/screens/standby.png" width="280" alt="待機：右邊放大的「亮亮」與「待機中」"> | <img src="docs/img/screens/listening.gif" width="280" alt="聆聽中：耳朵，聲波一道道傳進耳朵"> | <img src="docs/img/screens/speaking.gif" width="280" alt="說話中：嘴巴開合，聲波往外傳"> |
-| **唱歌中** | **查詢中** | **連線中** |
-| <img src="docs/img/screens/singing.gif" width="280" alt="唱歌中：音符上下跳動"> | <img src="docs/img/screens/searching.gif" width="280" alt="查詢中：嘴巴動畫"> | <img src="docs/img/screens/connecting.png" width="280" alt="連線中：太陽圖示"> |
+| **唱歌中** | **查詢中** | |
+| <img src="docs/img/screens/singing.gif" width="280" alt="唱歌中：音符上下跳動"> | <img src="docs/img/screens/searching.gif" width="280" alt="查詢中：嘴巴動畫"> | |
 | **畫動畫（gpt-5.5 編排「下雨的天空」）** | | |
 | <img src="docs/img/screens/anim-rain.gif" width="280" alt="雲下面的雨絲一格一格往下落，底下有 RAIN 字樣"> | | |
+
+開機連上 Wi-Fi 時（停 5 秒）、按下後連線中、出錯時（停 10 秒），畫面改成整頁網路資訊：第一行是狀態與訊號強度，接著是 AP 名稱、IP 與 MAC。出錯時在第二行多一行原因，例如 `connect timeout, ws closed` 或 `Wi-Fi lost`，沒接 USB 看不到 log 時也知道卡在哪裡。`tools/screenshot.sh` 截這兩個畫面時，會把 AP、IP、MAC 換成示意值。
 
 動畫截圖用 `tools/screenshot.sh <輸出目錄> --anim <主題>`，請亮亮畫一段並把每一格存成 GIF。
 

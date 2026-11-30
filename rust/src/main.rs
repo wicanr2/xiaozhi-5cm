@@ -182,6 +182,12 @@ fn run() -> Result<()> {
         esp_idf_svc::wifi::Configuration::Client(c) => c.ssid.to_string(),
         _ => String::new(),
     };
+    {
+        let netif = wifi.wifi().sta_netif();
+        let ip = netif.get_ip_info().map(|i| i.ip.to_string()).unwrap_or_default();
+        ui::set_net(&ssid, &ip, netif.get_mac().unwrap_or_default());
+        ui.show(Screen::NetInfo);
+    }
     let _sntp = EspSntp::new_default()?;
     let wifi = Arc::new(Mutex::new(wifi));
     // mDNS：區網內用 <MDNS_HOSTNAME>.local 找到裝置
@@ -303,6 +309,8 @@ fn run() -> Result<()> {
         let result = session::run(&shared, &ui);
         if let Err(e) = result {
             warn!("對話失敗：{e:?}");
+            // 沒接 USB 時看不到 log，畫面上留一行原因
+            ui::set_error(&if tools::wifi_rssi() == 0 { "Wi-Fi lost".to_string() } else { format!("{e:#}") });
             ui.show(Screen::Error);
             std::thread::sleep(Duration::from_secs(2));
         }

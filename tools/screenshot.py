@@ -65,6 +65,22 @@ def mask_photo(img):
     return img
 
 
+# 連線中與出錯畫面整頁顯示 AP、IP、MAC（rust/src/ui.rs draw_info），公開截圖換成示意值
+NET_SCREENS = {"connecting": 17, "error": 26}
+NET_PLACEHOLDER = ["AP 家裡的Wi-Fi", "IP 192.168.x.x", "MAC xx:xx:xx:xx:xx:xx"]
+
+
+def mask_net(img, top):
+    img = img.copy()
+    d = ImageDraw.Draw(img)
+    d.rectangle((0, top, 127, 63), fill=0)
+    font = ImageFont.truetype(FONT, 12)
+    step = 16 if top == 17 else 13
+    for i, text in enumerate(NET_PLACEHOLDER):
+        d.text((0, top + step * i - 1), text, font=font, fill=1)
+    return img
+
+
 def render(img):
     """放大成 OLED 的樣子：亮點偏藍白、暗點深灰，點與點之間留 1 px 縫"""
     out = Image.new("RGB", (W * SCALE + 40, H * SCALE + 40), BG)
@@ -135,7 +151,10 @@ def main():
         c.call({"cmd": "screen.show", "name": screen})
         time.sleep(0.4)
         if not anim:
-            render(fix(grab())).save(out / f"{fname}.png")
+            im = fix(grab())
+            if screen in NET_SCREENS:
+                im = mask_net(im, NET_SCREENS[screen])
+            render(im).save(out / f"{fname}.png")
             print(f"{fname}.png")
             continue
         # 動畫每 220 ms 換一張、4 張一輪（說話動畫第 2、4 張相同）。連續讀取記下每次換圖，

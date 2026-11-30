@@ -1,11 +1,15 @@
 //! 畫面：待機時是全家福相框，對話時左邊全家福、右邊小動畫與中文狀態。
+//! 開機連上 Wi-Fi、按下後連線中、出錯時改用整個畫面顯示 AP、訊號、IP 與 MAC（出錯時多一行原因）。
 //!
 //! 畫面由獨立執行緒繪製：其他執行緒用 `Ui::show` 切換畫面，聆聽與說話時每 ANIM_MS 換一張動畫。
 //! 中文字形與動畫由 tools/scripts/make_oled_ui.py 在建置時產生，只收錄本檔字串裡出現的字。
 //! `Ui::play` 播放 LLM 編排的全螢幕動畫（anim.rs），播放中收到的畫面切換等播完才顯示。
 
 use std::{
-    sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender},
+    sync::{
+        mpsc::{channel, Receiver, RecvTimeoutError, Sender},
+        Mutex,
+    },
     time::Duration,
 };
 
@@ -64,6 +68,8 @@ pub enum Screen {
     Searching,
     Singing,
     Error,
+    /// 開機連上 Wi-Fi 後顯示網路資訊
+    NetInfo,
 }
 
 impl Screen {
@@ -78,7 +84,21 @@ impl Screen {
             Screen::Searching => "查詢中",
             Screen::Singing => "唱歌中",
             Screen::Error => "出錯了",
+            Screen::NetInfo => "Wi-Fi 已連上",
         }
+    }
+
+    /// 這些畫面至少停這麼久，期間的切換延後顯示（連線中例外），讓人看得完網路資訊與錯誤原因
+    fn hold_ms(self) -> Option<u32> {
+        match self {
+            Screen::NetInfo => Some(5_000),
+            Screen::Error => Some(10_000),
+            _ => None,
+        }
+    }
+
+    fn full_info(self) -> bool {
+        matches!(self, Screen::NetInfo | Screen::Connecting | Screen::Error)
     }
 
     /// 指令介面 screen.show 用的名稱
@@ -93,6 +113,7 @@ impl Screen {
             "searching" => Screen::Searching,
             "singing" => Screen::Singing,
             "error" => Screen::Error,
+            "netinfo" => Screen::NetInfo,
             _ => return None,
         })
     }
@@ -108,6 +129,25 @@ impl Screen {
 }
 
 const NAME: &str = "亮亮";
+
+/// 連上的 AP、IP、MAC（開機連上 Wi-Fi 後設定一次）與最近一次對話失敗的原因
+static NET: Mutex<Option<(String, String, String)>> = Mutex::new(None);
+static ERROR: Mutex<String> = Mutex::new(String::new());
+
+pub fn set_net(ssid: &str, ip: &str, mac: [u8; 6]) {
+    let mac = mac.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(":");
+    *NET.lock().unwrap() = Some((ssid.trim().to_string(), ip.to_string(), mac));
+}
+
+/// 出錯畫面的原因：只留可列印的 ASCII（中文字形表只收錄 ui.rs 的字），一行最多 21 字
+pub fn set_error(reason: &str) {
+    let s: String = reason.chars().filter(|c| c.is_ascii_graphic() || *c == ' ').collect();
+    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    *ERROR.lock().unwrap() = if s.is_empty() { "see serial log".into() } else { s.chars().take(INFO_COLS).collect() };
+}
+
+/// 12px 字形的半形字寬 6 px，一行 21 字
+const INFO_COLS: usize = 21;
 
 #[derive(Clone)]
 pub struct Ui {
@@ -143,6 +183,9 @@ fn run(mut d: Display, rx: Receiver<Msg>) {
     let mut screen = Screen::Hello;
     let mut frame = 0usize;
     let mut dirty = true;
+    // 停留中的畫面（hold_ms）到期時間，與期間收到、延後顯示的畫面
+    let mut hold_until: Option<u32> = None;
+    let mut pending: Option<Screen> = None;
     loop {
         if dirty {
             draw(&mut d, screen, frame);
@@ -154,20 +197,41 @@ fn run(mut d: Display, rx: Receiver<Msg>) {
                 });
             }
         }
-        let wait = if screen.anim().is_some() { Duration::from_millis(ANIM_MS) } else { Duration::from_secs(3600) };
+        let wait = if let Some(t) = hold_until {
+            Duration::from_millis((t.wrapping_sub(crate::now_ms()) as i32).max(0) as u64)
+        } else if screen.anim().is_some() {
+            Duration::from_millis(ANIM_MS)
+        } else {
+            Duration::from_secs(3600)
+        };
         match rx.recv_timeout(wait) {
+            Ok(Msg::Show(s)) if hold_until.is_some() && s != Screen::Connecting => pending = Some(s),
             Ok(Msg::Show(s)) if s != screen => {
                 screen = s;
                 frame = 0;
                 dirty = true;
+                hold_until = s.hold_ms().map(|ms| crate::now_ms().wrapping_add(ms));
+                pending = None;
             }
             Ok(Msg::Show(_)) => {}
             Ok(Msg::Play(a)) => {
-                if let Some(s) = play(&mut d, a, &rx) {
+                hold_until = None;
+                if let Some(s) = play(&mut d, a, &rx).or(pending.take()) {
                     screen = s;
                 }
                 frame = 0;
                 dirty = true;
+            }
+            Err(RecvTimeoutError::Timeout) if hold_until.is_some() => {
+                // 到期（或時鐘回繞）：換成停留期間最後收到的畫面
+                if (hold_until.unwrap().wrapping_sub(crate::now_ms()) as i32) <= 0 {
+                    hold_until = None;
+                    if let Some(s) = pending.take() {
+                        screen = s;
+                        frame = 0;
+                        dirty = true;
+                    }
+                }
             }
             Err(RecvTimeoutError::Timeout) => {
                 frame = (frame + 1) % ANIM_FRAMES;
@@ -180,6 +244,12 @@ fn run(mut d: Display, rx: Receiver<Msg>) {
 
 fn draw(d: &mut Display, screen: Screen, frame: usize) {
     d.clear();
+    if screen.full_info() && draw_info(d, screen) {
+        if let Err(e) = d.flush() {
+            warn!("螢幕更新失敗：{e}");
+        }
+        return;
+    }
     let family = FAMILY.len() >= 64 * 64 / 8;
     // 有全家福：左邊 64x64 照片，右邊 64 寬的面板；沒有就整個畫面置中
     let (x0, w) = if family { (64, 64) } else { (0, 128) };
@@ -336,7 +406,30 @@ fn draw_anim_frame(d: &mut Display, a: &Anim, prims: &[Prim]) {
     }
 }
 
-/// 在 x0 起、寬 w 的範圍內置中畫一行字，scale 倍放大
+/// 整個畫面：第一行狀態與訊號，接著（出錯時的原因）、AP、IP、MAC。還沒連上 Wi-Fi 就回傳 false
+fn draw_info(d: &mut Display, screen: Screen) -> bool {
+    let Some((ssid, ip, mac)) = NET.lock().unwrap().clone() else { return false };
+    text_center(d, screen.text(), 0, 0, 0, 1);
+    let rssi = format!("{}dBm", crate::tools::wifi_rssi());
+    let rw: i32 = rssi.chars().filter_map(glyph).map(|(w, _)| w as i32).sum();
+    text_center(d, &rssi, 128 - rw, 0, 0, 1);
+    let mut lines = Vec::with_capacity(4);
+    if screen == Screen::Error {
+        lines.push(ERROR.lock().unwrap().clone());
+    }
+    lines.push(format!("AP {ssid}"));
+    lines.push(format!("IP {ip}"));
+    lines.push(format!("MAC {mac}"));
+    // 四行時每行 13 px（52 + 12 = 64），三行時拉開一點
+    let step = if lines.len() > 3 { 13 } else { 16 };
+    for (i, l) in lines.iter().enumerate() {
+        let l: String = l.chars().take(INFO_COLS).collect();
+        text_center(d, &l, 0, 0, 13 + 4 * (lines.len() <= 3) as i32 + step * i as i32, 1);
+    }
+    true
+}
+
+/// 在 x0 起、寬 w 的範圍內置中畫一行字，scale 倍放大（w = 0 時從 x0 靠左）
 fn text_center(d: &mut Display, s: &str, x0: i32, w: i32, y: i32, scale: i32) {
     let width: i32 = s.chars().filter_map(glyph).map(|(gw, _)| gw as i32 * scale).sum();
     let mut x = x0 + (w - width).max(0) / 2;
