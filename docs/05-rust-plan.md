@@ -102,6 +102,7 @@ rust/
     display.rs        SSD1306 驅動與截圖快照
     wifi.rs           多 SSID 掃描與連線
     ctl.rs            指令介面（TCP 9001）
+    quad.rs           轉達四足機器人（quad_control 工具，docs/08）
     record.rs         錄音埠（TCP 9000）
     heapwalk.rs       heap 區塊診斷
 ```

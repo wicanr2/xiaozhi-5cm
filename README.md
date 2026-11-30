@@ -21,6 +21,7 @@
 | 個性 | 基本個性在 `firmware/soul.md`（天真活潑、好奇、愛問為什麼），編進韌體；開雲端記憶時，試算表 `soul` 分頁 A1 的個性接在後面並優先 |
 | 雲端記憶 | 家人檔案與亮亮的筆記存在家人自己的 Google 試算表，經 Apps Script 讀寫。待機時讀進 flash，對話開始時帶入；主人說出喜好、生日等，模型自己記下，滿了會自己整理舊的。可用 `tools/ctl.sh profile on/off` 開關（見 [docs/07](docs/07-cloud-memory.md)） |
 | 指令介面 | TCP 9001 一行一個 JSON，mDNS 名稱 `liangliang.local`，查狀態與管理 Wi-Fi |
+| 轉達四足機器人 | 主人說「叫四足機器人往前走」，模型呼叫 `quad_control`，亮亮經 Wi-Fi 把指令送給同網段的 [4quad_robot](https://github.com/wicanr2/4quad_robot)（見 [docs/08](docs/08-quad-relay.md)） |
 
 ## 架構
 

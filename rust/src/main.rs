@@ -29,6 +29,7 @@ mod kws;
 mod music;
 mod player;
 mod profile;
+mod quad;
 mod realtime;
 mod record;
 mod resample;

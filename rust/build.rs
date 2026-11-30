@@ -100,6 +100,10 @@ fn main() {
     let hostname = Some(get("MDNS_HOSTNAME")).filter(|s| !s.is_empty()).unwrap_or("liangliang".into());
     out += &format!("pub const CONTROL_TOKEN: &str = {token:?};\n");
     out += &format!("pub const MDNS_HOSTNAME: &str = {hostname:?};\n");
+    // 四足機器人轉達（quad_control 工具）：位址與指令介面 token，token 空的就不註冊工具
+    let quad_host = Some(get("QUAD_HOST")).filter(|s| !s.is_empty()).unwrap_or("quad.local".into());
+    out += &format!("pub const QUAD_HOST: &str = {quad_host:?};\n");
+    out += &format!("pub const QUAD_TOKEN: &str = {:?};\n", get("QUAD_TOKEN"));
     // gpt-audio：清唱與待機招呼台詞（firmware/idle_lines.txt 一行一句，# 開頭是註解）
     let audio_model = Some(get("GPT_AUDIO_MODEL")).filter(|s| !s.is_empty()).unwrap_or("gpt-audio-1.5".into());
     out += &format!("pub const GPT_AUDIO_MODEL: &str = {audio_model:?};\n");

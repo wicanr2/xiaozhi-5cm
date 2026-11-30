@@ -142,6 +142,10 @@ fn converse(shared: &Arc<Shared>, ui: &Ui) -> Result<EndReason> {
                     }
                 } else if name == "memory" {
                     let _ = shared.net.send(tools::NetJob::Memory { sender: sender.clone(), call_id, arguments });
+                } else if name == "quad_control" {
+                    // 四足機器人收到就回應，不等動作做完，直接在這裡處理（見 quad.rs）
+                    let out = crate::quad::call(crate::config::QUAD_HOST, crate::config::QUAD_TOKEN, &arguments);
+                    tools::reply(&sender, &call_id, &out)?;
                 } else if name == "web_search" {
                     ui.show(Screen::Searching);
                     let _ = shared.net.send(tools::NetJob::Search { sender: sender.clone(), call_id, arguments });

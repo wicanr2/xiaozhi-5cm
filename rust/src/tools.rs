@@ -67,6 +67,9 @@ pub fn definitions() -> serde_json::Value {
             "parameters": {"type": "object", "properties": {}}
         }
     ]);
+    if !config::QUAD_TOKEN.is_empty() {
+        defs.as_array_mut().unwrap().push(crate::quad::definition());
+    }
     if crate::profile::enabled() {
         defs.as_array_mut().unwrap().push(serde_json::json!({
             "type": "function",
